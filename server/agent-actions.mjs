@@ -20,6 +20,19 @@ const widgetActionSchema = {
     unit: { type: 'string', maxLength: 12 },
   },
 }
+const p5VisualActionSchema = {
+  type: 'object', description: 'Optional, bounded animated visual for a process; provide data only, never code.', additionalProperties: false,
+  required: ['_type', 'id', 'atMs', 'x', 'y', 'w', 'h', 'title', 'layout', 'steps', 'connections'],
+  properties: {
+    _type: { type: 'string', const: 'visual' }, id: { type: 'string', pattern: '^[a-z][a-z0-9_-]{0,47}$' }, atMs: { type: 'integer', minimum: 0, maximum: 12000 },
+    x: { type: 'number', minimum: 0, maximum: 1200 }, y: { type: 'number', minimum: 0, maximum: 700 },
+    w: { type: 'number', minimum: 360, maximum: 900, description: 'Keep a horizontal visual at least 48 + 100 times the step count + 22 times the gap count pixels wide.' }, h: { type: 'number', minimum: 220, maximum: 600, description: 'For a vertical visual, use at least 110 + 34 times the step count + 22 times the gap count pixels high.' },
+    title: { type: 'string', minLength: 1, maxLength: 80, description: 'Short plain-language name for this animated visual.' },
+    layout: { type: 'string', enum: ['horizontal', 'vertical'], description: 'Choose the orientation that best fits the process.' },
+    steps: { type: 'array', minItems: 2, maxItems: 6, items: { type: 'string', minLength: 1, maxLength: 56 }, description: 'Ordered states or stages, one concise label each.' },
+    connections: { type: 'array', minItems: 1, maxItems: 5, items: { type: 'string', minLength: 1, maxLength: 32 }, description: 'One short relationship label between each consecutive step.' },
+  },
+}
 const beatPointSchema = {
   type: 'object', additionalProperties: false, required: ['x', 'y'],
   properties: { x: { type: 'number', minimum: 0, maximum: 1200 }, y: { type: 'number', minimum: 0, maximum: 700 } },
@@ -50,10 +63,10 @@ export const diagramPlanSchema = {
         anyOf: [
           {
             type: 'object', additionalProperties: false,
-            required: ['_type', 'id', 'shape', 'text', 'color'],
+            required: ['_type', 'id', 'shape', 'text', 'color', 'group'],
             properties: {
               _type: { type: 'string', const: 'create' }, id: { type: 'string' }, shape: { type: 'string', enum: shapeKinds },
-              text: { type: 'string', maxLength: 72 }, color: { type: 'string', enum: colors },
+              text: { type: 'string', maxLength: 72 }, color: { type: 'string', enum: colors }, group: { type: 'string', maxLength: 24, description: 'For comparisons, the side or subject group this node belongs to; use the same short value for nodes that belong together. Use an empty string otherwise.' },
             },
           },
           {
@@ -81,6 +94,7 @@ export const diagramPlanSchema = {
               color: { type: 'string', enum: colors }, size: { type: 'string', enum: textSizes },
             },
           },
+          arrowActionSchema,
         ],
       },
     },
@@ -99,9 +113,19 @@ export const teachingBeatSchema = {
     placement: { type: 'string', enum: ['new-section', 'continue', 'revisit'] },
     anchorBeatId: { type: 'string', maxLength: 48 },
     actions: {
-      type: 'array', minItems: 1, maxItems: 16,
+      type: 'array', minItems: 0, maxItems: 16,
       items: {
         anyOf: [
+          {
+            type: 'object', additionalProperties: false,
+            required: ['_type', 'id', 'atMs', 'x', 'y', 'w', 'h', 'prompt', 'color'],
+            properties: {
+              _type: { type: 'string', const: 'sketch' }, id: { type: 'string', pattern: '^[a-z][a-z0-9_-]{0,47}$' }, atMs: { type: 'integer', minimum: 0, maximum: 12000 },
+              x: { type: 'number', minimum: 0, maximum: 1200 }, y: { type: 'number', minimum: 0, maximum: 700 },
+              w: { type: 'number', minimum: 40, maximum: 1200 }, h: { type: 'number', minimum: 40, maximum: 700 },
+              prompt: { type: 'string', minLength: 1, maxLength: 300 }, color: { type: 'string', enum: colors },
+            },
+          },
           {
             type: 'object', additionalProperties: false,
             required: ['_type', 'id', 'atMs', 'points', 'color', 'size', 'closed'],
@@ -131,6 +155,7 @@ export const teachingBeatSchema = {
           },
           arrowActionSchema,
           widgetActionSchema,
+          p5VisualActionSchema,
         ],
       },
     },
@@ -149,6 +174,13 @@ function finiteNumber(value) {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
+function validArrowAction(action) {
+  const point = value => value && finiteNumber(value.x) && finiteNumber(value.y) && value.x >= 0 && value.x <= 1200 && value.y >= 0 && value.y <= 700
+  return point(action.from) && point(action.to) && (action.from.x !== action.to.x || action.from.y !== action.to.y) &&
+    typeof action.label === 'string' && Boolean(action.label.trim()) && action.label.length <= 48 &&
+    colors.includes(action.color) && finiteNumber(action.bend) && Math.abs(action.bend) <= 260 && typeof action.both === 'boolean'
+}
+
 export function validateDiagramPlan(value) {
   if (!value || typeof value !== 'object' || !Array.isArray(value.actions)) {
     throw new Error('OpenAI returned an invalid diagram plan.')
@@ -164,13 +196,13 @@ export function validateDiagramPlan(value) {
   for (const action of value.actions) {
     if (!action || typeof action !== 'object' || !validId(action.id) || actionIds.has(action.id)) throw new Error('The diagram contains an invalid or duplicate action id.')
     actionIds.add(action.id)
-    const actionMode = ['create', 'connect'].includes(action._type) ? 'nodes' : ['stroke', 'text'].includes(action._type) ? 'freehand' : null
+    const actionMode = ['create', 'connect'].includes(action._type) ? 'nodes' : ['stroke', 'text', 'arrow'].includes(action._type) ? 'freehand' : null
     if (!actionMode) throw new Error(`Unsupported diagram action: ${String(action._type)}`)
     if (mode && mode !== actionMode) throw new Error('A diagram must use either freehand marks or connected shapes, not both.')
     mode = actionMode
     if (action._type === 'create') {
       if (sawConnection) throw new Error('Create all diagram shapes before connecting them.')
-      if (!shapeKinds.includes(action.shape) || !colors.includes(action.color) || typeof action.text !== 'string' || !action.text.trim() || action.text.length > 72) {
+      if (!shapeKinds.includes(action.shape) || !colors.includes(action.color) || typeof action.group !== 'string' || action.group.length > 24 || typeof action.text !== 'string' || !action.text.trim() || action.text.length > 72) {
         throw new Error('The diagram contains an invalid create action.')
       }
       if (created.size === 8) throw new Error('A diagram can contain at most eight shapes.')
@@ -196,6 +228,8 @@ export function validateDiagramPlan(value) {
       if (!validBeatId(action.id) || !Number.isInteger(action.atMs) || action.atMs < 0 || action.atMs > 12000 ||
           !finiteNumber(action.x) || !finiteNumber(action.y) || action.x < 0 || action.x > 1200 || action.y < 0 || action.y > 700 || typeof action.text !== 'string' || !action.text.trim() || action.text.length > 180 ||
           !colors.includes(action.color) || !textSizes.includes(action.size)) throw new Error('The diagram contains invalid editable text.')
+    } else if (action._type === 'arrow') {
+      if (!validArrowAction(action)) throw new Error('The diagram contains an invalid labelled arrow.')
     } else {
       throw new Error(`Unsupported diagram action: ${String(action._type)}`)
     }
@@ -242,11 +276,25 @@ function validateWidget(action) {
   if (action.kind === 'timeline' && (action.rows.length < 2 || action.rows.some(row => row.length !== 2))) fail()
 }
 
+function validateP5Visual(action) {
+  if (!finiteNumber(action.x) || !finiteNumber(action.y) || !finiteNumber(action.w) || !finiteNumber(action.h) ||
+      action.x < 0 || action.y < 0 || action.w < 360 || action.h < 220 || action.x + action.w > 1200 || action.y + action.h > 700 ||
+      typeof action.title !== 'string' || !action.title.trim() || action.title.length > 80 ||
+      !['horizontal', 'vertical'].includes(action.layout) || !Array.isArray(action.steps) || action.steps.length < 2 || action.steps.length > 6 ||
+      !action.steps.every(step => typeof step === 'string' && step.trim() && step.length <= 56) ||
+      !Array.isArray(action.connections) || action.connections.length !== action.steps.length - 1 ||
+      !action.connections.every(label => typeof label === 'string' && label.trim() && label.length <= 32) ||
+      (action.layout === 'horizontal' && action.w < 48 + action.steps.length * 100 + (action.steps.length - 1) * 22) ||
+      (action.layout === 'vertical' && action.h < 110 + action.steps.length * 34 + (action.steps.length - 1) * 22)) {
+    throw new Error('The teaching beat contains an invalid animated visual.')
+  }
+}
+
 export function validateTeachingBeat(value) {
   if (!value || typeof value !== 'object' || !validBeatId(value.beatId) || typeof value.context !== 'string' || !value.context.trim() || value.context.length > 300 ||
       typeof value.speech !== 'string' || !value.speech.trim() || value.speech.length > 600 || !Number.isInteger(value.pauseMs) || value.pauseMs < 0 || value.pauseMs > 5000 ||
       typeof value.waitForLearner !== 'boolean' || !['new-section', 'continue', 'revisit'].includes(value.placement) || typeof value.anchorBeatId !== 'string' || value.anchorBeatId.length > 48 ||
-      !Array.isArray(value.actions) || value.actions.length < 1 || value.actions.length > 16) {
+      !Array.isArray(value.actions) || value.actions.length > 16) {
     throw new Error('OpenAI returned an invalid teaching beat.')
   }
 
@@ -256,7 +304,9 @@ export function validateTeachingBeat(value) {
       throw new Error('The teaching beat contains an invalid or duplicate action id.')
     }
     ids.add(action.id)
-    if (action._type === 'stroke') {
+    if (action._type === 'sketch') {
+      if (!finiteNumber(action.x) || !finiteNumber(action.y) || action.x < 0 || action.y < 0 || !finiteNumber(action.w) || !finiteNumber(action.h) || action.w < 40 || action.h < 40 || action.x + action.w > 1200 || action.y + action.h > 700 || typeof action.prompt !== 'string' || !action.prompt.trim() || action.prompt.length > 300 || !colors.includes(action.color)) throw new Error('The teaching beat contains an invalid PenGPT sketch.')
+    } else if (action._type === 'stroke') {
       if (!Array.isArray(action.points) || action.points.length < 2 || action.points.length > 96 || !colors.includes(action.color) || !strokeSizes.includes(action.size) || typeof action.closed !== 'boolean' ||
           action.points.some(point => !point || !finiteNumber(point.x) || !finiteNumber(point.y) || point.x < 0 || point.x > 1200 || point.y < 0 || point.y > 700)) {
         throw new Error('The teaching beat contains an invalid pen stroke.')
@@ -265,18 +315,15 @@ export function validateTeachingBeat(value) {
       if (!finiteNumber(action.x) || !finiteNumber(action.y) || action.x < 0 || action.x > 1200 || action.y < 0 || action.y > 700 || typeof action.text !== 'string' || !action.text.trim() || action.text.length > 180 ||
           !colors.includes(action.color) || !textSizes.includes(action.size)) throw new Error('The teaching beat contains invalid editable text.')
     } else if (action._type === 'arrow') {
-      const point = value => value && finiteNumber(value.x) && finiteNumber(value.y) && value.x >= 0 && value.x <= 1200 && value.y >= 0 && value.y <= 700
-      if (!point(action.from) || !point(action.to) || (action.from.x === action.to.x && action.from.y === action.to.y) ||
-          typeof action.label !== 'string' || !action.label.trim() || action.label.length > 48 ||
-          !colors.includes(action.color) || !finiteNumber(action.bend) || Math.abs(action.bend) > 260 || typeof action.both !== 'boolean') {
-        throw new Error('The teaching beat contains an invalid labelled arrow.')
-      }
+      if (!validArrowAction(action)) throw new Error('The teaching beat contains an invalid labelled arrow.')
     } else if (action._type === 'remove') {
       if (!validBeatId(action.targetId)) throw new Error('The teaching beat contains an invalid revision target.')
     } else if (action._type === 'move') {
       if (!validBeatId(action.targetId) || !finiteNumber(action.dx) || Math.abs(action.dx) > 1200 || !finiteNumber(action.dy) || Math.abs(action.dy) > 700) throw new Error('The teaching beat contains an invalid move target or distance.')
     } else if (action._type === 'widget') {
       validateWidget(action)
+    } else if (action._type === 'visual') {
+      validateP5Visual(action)
     } else {
       throw new Error(`Unsupported teaching action: ${String(action._type)}`)
     }

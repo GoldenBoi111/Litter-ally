@@ -41,7 +41,7 @@ body {
   background: var(--desk-grain), var(--desk-parchment);
   color: var(--desk-stroke);
 }
-body * { font-family: var(--font-hand) !important; }
+/* UI typography is scoped by each surface; handwritten fonts belong to ink and the wordmark. */
 .app-shell .tl-container.tl-theme__light {
   --tl-font-draw: var(--font-hand);
   --tl-font-sans: var(--font-hand);

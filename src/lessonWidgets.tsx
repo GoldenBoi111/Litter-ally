@@ -1,3 +1,4 @@
+import { PenTextUtil } from './PenText'
 import { useMemo } from 'react'
 import { HTMLContainer, Rectangle2d, ShapeUtil, T, type TLShape } from 'tldraw'
 import { Paper } from '@/components/ui/paper'
@@ -6,6 +7,7 @@ import { makeRng } from '@/lib/ink/rng'
 import { paint, type PaintKey } from '@/lib/ink/paint'
 import type { PenName, Pt } from '@/lib/ink/types'
 import type { StockName } from '@/lib/ink/paper/stocks'
+import { P5LessonVisualUtil } from './P5LessonVisual'
 import './lessonWidgets.css'
 
 export type WidgetKind = 'table' | 'bar' | 'line' | 'pie' | 'stats' | 'timeline'
@@ -235,4 +237,4 @@ export class LessonWidgetUtil extends ShapeUtil<LessonWidgetShape> {
   }
 }
 
-export const lessonShapeUtils = [LessonWidgetUtil]
+export const lessonShapeUtils = [PenTextUtil, LessonWidgetUtil, P5LessonVisualUtil]

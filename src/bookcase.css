@@ -1,0 +1,39 @@
+/* Hallmark · shape: app screen · genre: editorial · theme: brand · redesign: polish
+ * signature: a shelf of the reader's own books · built: Hallmark · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V3 · weakest: V, grounded the cover proportions and shelf in the existing bookcase */
+/* Hallmark · waive 39b · book-cover previews are full-size source objects · the bookcase needs readable covers rather than compact buttons */
+/* Hallmark · waive 72 · source titles are intentionally clamped to three lines; browser checks confirm no cover overflow · clipped text ranges retain the full accessible book title */
+.bookcase { max-width:var(--reader-max); margin:auto; padding:56px 40px 32px; }
+.bookcase-heading { display:flex; align-items:center; justify-content:space-between; gap:32px; padding-bottom:32px; margin-bottom:24px; border-bottom:1px solid var(--reader-rule); }
+.bookcase-heading h1 { margin:0 0 12px; min-width:0; overflow-wrap:break-word; text-wrap:balance; font:500 48px/1.12 var(--reader-book); color:var(--reader-ink); }
+.bookcase-heading p { margin:0; max-width:48ch; font:400 16px/1.6 var(--reader-ui); color:var(--reader-muted); }
+.bookcase-heading [data-slot='button'] { flex-shrink:0; }
+.bookcase-shelf { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); grid-auto-rows:340px; gap:48px 24px; list-style:none; margin:0; padding:0; background:repeating-linear-gradient(to bottom, transparent 0, transparent 330px, var(--bookcase-shelf) 330px, var(--bookcase-shelf) 340px, transparent 340px, transparent 388px); }
+.bookcase-shelf li { display:flex; justify-content:center; align-items:flex-end; min-width:0; padding:16px 8px 12px; }
+.app-shell .bookcase button.book-cover { position:relative; isolation:isolate; display:flex; flex-direction:column; align-items:stretch; width:100%; max-width:228px; height:292px; min-width:0; padding:28px 20px 24px 32px; border:1px solid var(--bookcase-binding); border-radius:3px 8px 8px 3px; background:var(--reader-sage); color:var(--reader-ink); text-align:left; box-shadow:2px 2px 0 var(--bookcase-edge), 4px 4px 0 var(--reader-surface), 5px 8px 12px var(--bookcase-elevation); cursor:pointer; transition:transform 160ms ease, box-shadow 160ms ease; }
+.app-shell .bookcase button.book-cover::before { content:''; position:absolute; inset:0 auto 0 12px; width:1px; background:var(--bookcase-binding); box-shadow:-4px 0 8px var(--bookcase-binding); pointer-events:none; }
+.app-shell .bookcase button.book-cover-1 { background:var(--reader-wheat); }
+.app-shell .bookcase button.book-cover-2 { background:var(--reader-blue); }
+.app-shell .bookcase button.book-cover-3 { background:var(--bookcase-rose); }
+.bookcase-shelf li:nth-child(3n+2) .book-cover { height:280px; }
+.bookcase-shelf li:nth-child(3n) .book-cover { height:304px; }
+.app-shell .bookcase button.book-cover:hover { transform:translateY(-8px); box-shadow:2px 2px 0 var(--bookcase-edge), 4px 4px 0 var(--reader-surface), 5px 16px 20px var(--bookcase-elevation); }
+.app-shell .bookcase button.book-cover:active { transform:translateY(-4px); }
+.app-shell .bookcase button.book-cover:focus-visible { outline:2px solid var(--reader-accent); outline-offset:8px; }
+.app-shell .bookcase button.book-cover:disabled { background:var(--reader-tint); color:var(--reader-muted); box-shadow:none; cursor:not-allowed; }
+.book-cover-kind { flex:none; margin-bottom:36px; font:400 13px var(--reader-ui); color:var(--reader-ink); }
+.book-cover strong { display:-webkit-box; flex:0 1 auto; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; min-width:0; min-height:0; max-height:3.9em; overflow-wrap:break-word; hyphens:auto; text-wrap:pretty; font:500 27px/1.3 var(--reader-book); }
+.book-cover-rule { flex:none; width:28px; margin:16px 0; border-bottom:1px solid currentColor; }
+.book-cover-foot { flex:none; margin-top:auto; font:400 12px/1.5 var(--reader-ui); }
+.bookcase-empty { display:flex; flex-direction:column; align-items:flex-start; justify-content:center; min-height:300px; max-width:48ch; padding:32px 0; }
+.bookcase-empty h2 { margin:0 0 16px; font:500 28px/1.2 var(--reader-book); text-wrap:balance; }
+.bookcase-empty p { margin:0 0 24px; color:var(--reader-muted); font:400 16px/1.65 var(--reader-ui); }
+@media(max-width:1000px) { .bookcase-shelf { grid-template-columns:repeat(3,minmax(0,1fr)); }.bookcase { padding:40px 24px 24px; } }
+@media(max-width:650px) {
+  .bookcase { padding:32px 20px 24px; }.bookcase-heading { flex-direction:column; align-items:flex-start; gap:24px; padding-bottom:24px; margin-bottom:16px; }.bookcase-heading h1 { font-size:36px; }
+  .bookcase-shelf { grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-rows:260px; gap:32px 16px; background:repeating-linear-gradient(to bottom, transparent 0, transparent 252px, var(--bookcase-shelf) 252px, var(--bookcase-shelf) 260px, transparent 260px, transparent 292px); }
+  .bookcase-shelf li { padding:12px 4px 8px; }.app-shell .bookcase button.book-cover { height:224px; padding:20px 8px 20px 20px; }.bookcase-shelf li:nth-child(3n+2) .book-cover { height:216px; }.bookcase-shelf li:nth-child(3n) .book-cover { height:232px; }
+  .book-cover-kind { margin-bottom:24px; font-size:12px; }.book-cover strong { font-size:20px; }.book-cover-rule { margin:16px 0; }.book-cover-foot { font-size:11px; }
+}
+.bookcase-home .projects-eyebrow { color:var(--reader-ink); }
+@media(prefers-reduced-motion:reduce) { .app-shell .bookcase button.book-cover { transition:none; }.app-shell .bookcase button.book-cover:hover,.app-shell .bookcase button.book-cover:active { transform:none; } }

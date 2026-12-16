@@ -102,7 +102,7 @@ async function streamSpeech(ws, id, text, signal) {
     const base = (process.env.LOCAL_TTS_URL?.trim() || 'http://127.0.0.1:8187').replace(/\/$/, '')
     const response = await fetch(`${base}/v1/audio/speech`, {
       method: 'POST', signal, headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
-      body: JSON.stringify({ model: process.env.LOCAL_TTS_MODEL?.trim() || 'qwen3-custom', voice: process.env.LOCAL_TTS_VOICE?.trim() || 'Aiden', input: text, stream_format: 'sse', options: { instruct: 'Speak in a warm, engaged, conversational teaching voice. Match emotion to meaning, use natural pitch variation and connected phrasing, and avoid theatrical or sing-song delivery.' } }),
+      body: JSON.stringify({ model: process.env.LOCAL_TTS_MODEL?.trim() || 'qwen3-custom', voice: process.env.LOCAL_TTS_VOICE?.trim() || 'Aiden', input: text.replace(/[–—]/g, '-'), stream_format: 'sse', options: { instruct: 'Speak in a warm, engaged, conversational teaching voice. Match emotion to meaning, use natural pitch variation and connected phrasing, and avoid theatrical or sing-song delivery.' } }),
     })
     if (!response.ok || !response.body) throw new Error(`Local speech service returned HTTP ${response.status}.`)
     const reader = response.body.getReader()

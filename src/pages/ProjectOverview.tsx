@@ -1,3 +1,4 @@
+import { Bookcase } from '../Bookcase'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import type { ImportedPaper } from '@/storage'
@@ -20,6 +21,7 @@ export function ProjectOverview({ project, sources, library, pendingSummaries, o
   const contentSources = sources.filter(source => source.documentRole !== 'process')
   const sourceIds = new Set(contentSources.map(source => source.id))
   const reviewed = new Set((project.reviewedSourceIds || []).filter(id => sourceIds.has(id)))
+  void pendingSummaries
   return (
     <div className="page overview-page">
       <header className="page-head">
@@ -27,8 +29,8 @@ export function ProjectOverview({ project, sources, library, pendingSummaries, o
         {project.description && <p>{project.description}</p>}
         <p className="review-progress" role="status">{reviewed.size} of {contentSources.length} content sources deeply reviewed</p>
         <div className="row">
-          <Button onClick={onBoard} disabled={!sources.length}>Open project board</Button>
-          <Button onClick={onDeep} disabled={!contentSources.length} variant="outline">Deep dive: learn it end to end</Button>
+          <Button onClick={onBoard} disabled={!sources.length}>Open collection board</Button>
+          <Button onClick={onDeep} disabled={!contentSources.length} variant="outline">Build a guided outline</Button>
           <Button onClick={onAdd} variant="ghost">Add new material</Button>
           {others.length > 0 && <Button onClick={() => setPicking(v => !v)} variant="ghost">{picking ? 'Done' : 'Add from library'}</Button>}
         </div>
@@ -43,22 +45,9 @@ export function ProjectOverview({ project, sources, library, pendingSummaries, o
 
       {!sources.length && <p className="empty">No sources yet. Add material to start this project.</p>}
 
-      <ul className="card-grid">
-        {sources.map((p, i) => {
-          const s = project.summaries[p.id]
-          return (
-            <li key={p.id} className={`desk-card source-card ${p.documentRole === 'process' ? 'process-card' : 'content-card'}`} style={{ rotate: `${((i * 53) % 5) - 2}deg` }}>
-              <button className="card-hit" onClick={() => onLearn(p.id)} disabled={p.documentRole === 'process'} aria-label={p.documentRole === 'process' ? `Process guide ${p.title}` : `Learn ${p.title}`} />
-              <span className="kind">{p.documentRole === 'process' ? 'PROCESS GUIDE' : 'CONTENT'} · {(p.sourceKind || 'pdf').toUpperCase()}</span>
-              {reviewed.has(p.id) && <span className="review-check" aria-label="Deep review complete">✓ Deep review complete</span>}
-              <h2>{p.title}</h2>
-              <p className={s ? 'tidbit' : 'tidbit muted'}>{p.documentRole === 'process' ? 'Automatically guides explanations of content sources in this project.' : s ? s.tidbit : pendingSummaries.has(p.id) ? 'Reading this source…' : 'No summary yet.'}</p>
-              <p className="meta">{p.pageCount} sections · {p.documentRole === 'process' ? 'project guidance' : 'click to learn'}</p>
-              <button className="card-delete" aria-label={`Remove ${p.title} from project`} title="Remove from project (stays in your library)" onClick={() => onDetach(p.id)}>×</button>
-            </li>
-          )
-        })}
-      </ul>
+      <Bookcase title="The bookshelf" sources={contentSources} onOpen={onLearn} onAdd={onAdd} />
+      {sources.length > 0 && <details className="bookcase-collections"><summary>Manage sources</summary><ul className="reader-source-list">{sources.map(source => <li key={source.id}><span>{source.title}</span><Button size="sm" variant="ghost" onClick={() => onDetach(source.id)}>Remove from collection</Button></li>)}</ul></details>}
+
     </div>
   )
 }

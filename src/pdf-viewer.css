@@ -1,0 +1,38 @@
+/* Hallmark · shape: app screen · genre: editorial · theme: brand · redesign: polish · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V3 · weakest: V, kept familiar PDF controls and made the selected passage the focus */
+/* Hallmark · waive 39b · PDF text runs use document font sizes and exact text geometry · expanding selection spans to toolbar heights would misalign the PDF text layer */
+.pdf-viewer { min-width:0; border:1px solid var(--reader-rule); border-radius:var(--reader-radius); background:var(--reader-tint); overflow:clip; }
+.pdf-viewer-tools { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding:12px 16px; background:var(--reader-surface); border-bottom:1px solid var(--reader-rule); font:400 14px var(--reader-ui); }
+.pdf-viewer-tools>div { display:flex; align-items:center; gap:4px; }.pdf-viewer-tools output { min-width:48px; text-align:center; font-variant-numeric:tabular-nums; }
+.pdf-selection-hint { margin:0; padding:12px 16px; color:var(--reader-muted); font:400 13px/1.5 var(--reader-ui); }
+.pdf-stage { position:relative; padding:16px; overflow:auto; max-height:75vh; scrollbar-gutter:stable; }
+.pdf-page { position:relative; margin-inline:auto; box-shadow:0 2px 16px var(--reader-shadow); }
+.pdf-page canvas { display:block; max-width:none; }
+.pdf-sheet { position:relative; margin:0 0 24px; }
+.pdf-sheet:last-child { margin-bottom:0; }
+.pdf-stage:focus-visible { outline:2px solid var(--reader-accent); outline-offset:-2px; }
+.pdf-page>.pdf-loading { position:absolute; inset:12px auto auto 12px; z-index:2; padding:8px; background:var(--reader-surface); }
+.pdf-page>.pdf-selection-hint { position:absolute; inset:auto 0 0; background:var(--reader-surface); }
+.pdf-loading { margin:0 0 12px; font:400 14px var(--reader-ui); color:var(--reader-muted); }
+/* PDF.js supplies each run's coordinates and font family; these rules preserve its text geometry. */
+.pdf-text-layer { position:absolute; inset:0; overflow:clip; text-align:initial; line-height:1; letter-spacing:normal; word-spacing:normal; text-size-adjust:none; transform-origin:0 0; --min-font-size:1; --text-scale-factor:calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv:calc(1 / var(--min-font-size)); --scale-round-x:1px; --scale-round-y:1px; }
+.pdf-text-layer :is(span,br) { position:absolute; color:var(--pdf-transparent); white-space:pre; cursor:text; transform-origin:0 0; user-select:text; }
+.pdf-text-layer> :not(.markedContent),.pdf-text-layer .markedContent span:not(.markedContent) { z-index:1; --font-height:0; font-size:calc(var(--text-scale-factor) * var(--font-height)); --scale-x:1; --rotate:0deg; transform:rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.pdf-text-layer .markedContent { display:contents; }
+.pdf-text-layer ::selection { background:var(--pdf-selection); color:var(--pdf-transparent); }
+.pdf-text-layer [role='button']:focus-visible { outline:2px solid var(--reader-accent); outline-offset:3px; background:var(--pdf-selection); }
+.reader-question-label { display:block; margin:24px 0 8px; font:500 14px var(--reader-ui); }.reader-question-label span { font-weight:400; color:var(--reader-muted); }
+.reader-question { display:block; width:100%; min-height:96px; margin:0 0 16px; resize:vertical; padding:12px; background:var(--reader-surface); color:var(--reader-ink); border:1px solid var(--reader-field); border-radius:var(--reader-radius); font:400 15px/1.5 var(--reader-ui); }
+.reader-question:focus-visible,.reader-transcription summary:focus-visible { outline:2px solid var(--reader-accent); outline-offset:3px; }
+.reader-transcription { border-top:1px solid var(--reader-rule); padding-top:16px; }
+.reader-transcription summary { cursor:pointer; font:400 14px var(--reader-ui); color:var(--reader-muted); }
+ .reading-paragraph { margin:0 0 24px; padding:16px; border:1px solid var(--reader-rule); border-radius:var(--reader-radius); }
+.reading-paragraph p { margin:0 0 16px; color:var(--reader-ink); font:400 18px/1.8 var(--reader-book); white-space:pre-wrap; overflow-wrap:break-word; cursor:text; }
+.reading-paragraph[data-selected='true'] { border-color:var(--reader-accent); background:var(--pdf-selection); }
+.pdf-viewer button:disabled { background:var(--reader-tint); color:var(--reader-muted); border-color:var(--reader-rule); cursor:not-allowed; }
+.reader-selected-strip { position:sticky; bottom:16px; z-index:2; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; background:var(--reader-surface); color:var(--reader-ink); border:1px solid var(--reader-rule); border-radius:var(--reader-radius); font:400 14px var(--reader-ui); }
+.pdf-viewer button:active:not(:disabled),.reading-paragraph button:active:not(:disabled) { transform:translateY(1px); }
+.reader-selected-strip { display:none; }
+.reader-question-label { margin-top:0; }
+@media(max-width:850px) { .reader-selected-strip { display:flex; width:max-content; margin-left:auto; padding:4px; } }
+@media(max-width:850px) { .pdf-stage { max-height:65vh; padding:12px; }.pdf-viewer-tools { padding:12px; }.pdf-viewer-tools [data-slot='button'] { padding:8px 12px; }.reader-question { min-height:80px; } }

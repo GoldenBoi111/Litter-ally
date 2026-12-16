@@ -6,6 +6,18 @@
 .lesson-widget-title { display: -webkit-box; flex: none; max-height: 44px; overflow: hidden; color: var(--ll-ink, #2a2420); font-size: 20px; font-weight: 700; line-height: 1.1; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .lesson-widget-body { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; overflow: hidden; font-size: 15px; }
 
+.lesson-visual { position: relative; pointer-events: all; overflow: hidden; border: 1px solid #5a5048; border-radius: 10px; background: #fffefa; }
+.lesson-visual-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lesson-visual-canvas canvas { display: block; width: 100%; height: 100%; }
+.lesson-visual-restart { position: absolute; z-index: 2; top: 7px; right: 8px; padding: 4px 8px; border: 1px solid #8c8379; border-radius: 5px; background: #fffefa; color: #37322e; font: inherit; font-size: 12px; line-height: 1.2; cursor: pointer; }
+.lesson-visual-restart:hover { background: #e9efff; }
+.lesson-visual-restart:focus-visible { outline: 2px solid #3459a8; outline-offset: 2px; }
+.lesson-visual-loading, .lesson-visual-fallback { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 18px; margin: 0; padding: 24px; background: #fffefa; color: #37322e; }
+.lesson-visual-fallback { list-style: none; }
+.lesson-visual-fallback li { display: grid; max-width: 32%; gap: 10px; text-align: center; }
+.lesson-visual-fallback li + li::before { color: #3459a8; content: '→'; }
+.lesson-visual-fallback small { color: #665e55; }
+
 .widget-chart-scroll { min-width: 0; min-height: 0; flex: 1; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 .widget-chart-scroll:focus-visible, .widget-table-scroll:focus-visible, .widget-pie-keys:focus-visible { outline: 2px solid var(--ll-ink-you, #2c4f9e); outline-offset: -2px; }
 .widget-chart { display: block; max-width: none; overflow: visible; }

@@ -56,7 +56,7 @@ export class SourceCardUtil extends ShapeUtil<SourceCardShape> {
         <IndexCard seed={sourceId} size={[w, h]} className="h-full min-h-0 max-w-none select-none">
           <IndexCardHeader><IndexCardTitle title={title}>{title}</IndexCardTitle></IndexCardHeader>
           <IndexCardContent className="board-card-summary">{summary || 'Reading this source…'}</IndexCardContent>
-          <IndexCardFooter><span>{meta}</span><span>Double-click to learn</span></IndexCardFooter>
+          <IndexCardFooter><span>{meta}</span><span className="board-role-tag board-learn-tag">Double-click to learn</span></IndexCardFooter>
         </IndexCard>
         <span className="board-role-tag board-role-tag-corner">Content</span>
       </HTMLContainer>

@@ -18,8 +18,8 @@ const diagram = z.object({ title: z.string(), purpose: z.string().min(20).max(30
 export const checkpoint = z.object({
   title: z.string(), minutes: z.number().int().min(10).max(180), goal: z.string(), concepts: z.array(z.string()).min(1).max(5),
   conceptIds: z.array(z.string()).min(1).max(5), activities: z.array(z.string().max(160)).max(1), narration: z.string().min(150).max(900),
-  sourcePages: z.array(z.number().int().min(1).max(300)).min(1).max(3), pageFocus: z.string(),
-  diagrams: z.array(diagram).min(1).max(4), checkForUnderstanding: z.string().max(200),
+  sourcePages: z.array(z.number().int().min(1).max(300)).min(1).max(300), pageFocus: z.string(),
+  diagrams: z.array(diagram).min(0).max(4), checkForUnderstanding: z.string().max(200),
   backgroundNotes: z.string().max(500),
   backgroundSources: z.array(z.object({ title: z.string(), url: z.string().max(2048), relevance: z.string().max(200) })).max(2),
 })
@@ -40,6 +40,8 @@ const scholarlyDomains = [
   'jstor.org', 'annualreviews.org', 'royalsocietypublishing.org', 'aps.org', 'aip.org', 'nber.org', 'aeaweb.org',
   'who.int', 'nih.gov', 'cdc.gov', 'fda.gov', 'worldbank.org', 'imf.org', 'mit.edu', 'stanford.edu', 'harvard.edu',
   'berkeley.edu', 'ox.ac.uk', 'cam.ac.uk', 'edu', 'gov',
+  'en.wikipedia.org', 'khanacademy.org', 'openstax.org', 'libretexts.org', 'developer.mozilla.org',
+  'docs.python.org', 'react.dev', 'nodejs.org', 'postgresql.org', 'britannica.com', 'plato.stanford.edu', 'mathworld.wolfram.com',
 ]
 
 export function isReputableSourceUrl(value) {
@@ -52,11 +54,20 @@ export function isReputableSourceUrl(value) {
 
 export const backgroundSearchDomains = scholarlyDomains.flatMap(domain => domain === 'edu' || domain === 'gov' ? [`*.${domain}`] : [domain])
 
-export function createBackgroundSearchTool(apiKey, sourcesByUrl) {
+export function createBackgroundSearchTool(apiKey, sourcesByUrl, fallbackSearch = null) {
   let searches = 0
   return tool(async ({ query }) => {
-    if (!apiKey) return 'Background search is not configured. Use established knowledge for essential foundations, do not invent source links, and state uncertainty in backgroundNotes.'
     if (searches++ >= 4) return 'Search limit reached; use the sources already gathered.'
+    if (!apiKey) {
+      if (!fallbackSearch) return 'Background search is not configured. Use established knowledge for essential foundations, do not invent source links, and state uncertainty in backgroundNotes.'
+      const openResults = await fallbackSearch({ query, numResults: 5 }).catch(() => [])
+      if (!openResults.length) return 'No reputable open-reference results found; rely on established foundations without inventing links.'
+      const excerpts = openResults.map(item => {
+        sourcesByUrl.set(item.url, { title: item.title, url: item.url })
+        return `${item.title}: ${item.excerpt} [${item.url}]`
+      })
+      return JSON.stringify({ note: excerpts.join('\n'), sources: openResults.map(({ title, url }) => ({ title, url })) })
+    }
     const response = await fetch('https://api.exa.ai/search', {
       method: 'POST', signal: AbortSignal.timeout(45_000),
       headers: { 'x-api-key': apiKey, 'content-type': 'application/json' },
@@ -163,8 +174,10 @@ function createAgent({ apiKey, model, responseFormat, systemPrompt, tools = [] }
 
 async function runAgent({ apiKey, model, text, pageCount, responseFormat, systemPrompt, request, searchBackground = false, knownSources = [] }) {
   const sourcesByUrl = new Map(knownSources.filter(source => isReputableSourceUrl(source.url)).map(source => [source.url, source]))
-  const canSearchBackground = searchBackground && Boolean(process.env.EXA_API_KEY?.trim())
-  const tools = searchBackground ? [createBackgroundSearchTool(process.env.EXA_API_KEY?.trim(), sourcesByUrl)] : []
+  const exaKey = process.env.EXA_API_KEY?.trim()
+  const { searchOpenReference } = await import('./deep-course/exa-broker.mjs')
+  const canSearchBackground = searchBackground
+  const tools = searchBackground ? [createBackgroundSearchTool(exaKey, sourcesByUrl, searchOpenReference)] : []
   const now = new Date().toISOString()
   const files = sourceFiles(text, pageCount)
   // Sources that fit go straight into the first message, so the agent plans immediately instead of spending

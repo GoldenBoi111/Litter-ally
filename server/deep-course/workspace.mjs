@@ -1,7 +1,10 @@
-import { createHash } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { FilesystemBackend } from 'deepagents'
+import { defaultProjectId, paths, planCacheKey, shortHash, slug, sourceId } from './workspace-paths.mjs'
+
+export { defaultProjectId, paths, planCacheKey, shortHash, slug, sourceId }
 
 /**
  * Shared memory for the course agents: one folder per user and project on disk.
@@ -19,30 +22,6 @@ import { FilesystemBackend } from 'deepagents'
  */
 
 const SAFE = /^[A-Za-z0-9_-]{1,100}$/
-
-export function sourceId(text) {
-  return createHash('sha256').update(text).digest('hex').slice(0, 16)
-}
-
-/** A stable project id for a single source when the client did not name a project. */
-export function defaultProjectId(text) {
-  return `src-${sourceId(text)}`
-}
-
-export function slug(value) {
-  return String(value).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'concept'
-}
-
-export const paths = {
-  meta: sid => `/sources/source_${sid}_meta.json`,
-  slice: (sid, n) => `/sources/slices/source_${sid}_chunk_${n}.txt`,
-  notes: (sid, n) => `/notes/source_${sid}_chunk_${n}_notes.md`,
-  synthesis: sid => `/notes/source_${sid}_synthesis.md`,
-  ref: concept => `/external_refs/exa_${slug(concept)}.md`,
-  learner: () => '/learner/learner_record.json',
-  checkpoint1: sid => `/plan/source_${sid}_checkpoint_1.json`,
-  plan: sid => `/plan/source_${sid}_teaching_plan.json`,
-}
 
 export class Workspace {
   constructor({ dataDir, userId, projectId }) {
@@ -62,7 +41,7 @@ export class Workspace {
   async write(virtualPath, content) {
     const target = this.file(virtualPath)
     await mkdir(dirname(target), { recursive: true })
-    const temp = `${target}.${process.pid}.${Date.now()}.tmp`
+    const temp = `${target}.${randomUUID()}.tmp`
     await writeFile(temp, typeof content === 'string' ? content : JSON.stringify(content, null, 2))
     await rename(temp, target)
   }

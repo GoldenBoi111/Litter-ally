@@ -278,6 +278,14 @@
 .lesson-map-links span { color: var(--ll-ink-soft, #4a423b); font: 11px var(--font-family-body); }
 .lesson-map-links span::before { content: '↳ '; color: var(--desk-indigo, #2c4f9e); }
 
+.lesson-video-segments { display: grid; gap: 6px; margin: 0; padding: 8px 0 0; list-style: none; }
+.lesson-video-segments button { display: grid; grid-template-columns: auto 1fr; align-items: start; gap: 8px; width: 100%; padding: 8px; text-align: left; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
+.lesson-video-segments button:hover { background: var(--ll-slip, #fbf8f1); border-color: var(--ll-paper-shade, #ece6da); }
+.lesson-video-segments button:focus-visible { outline: 3px solid var(--desk-highlight, #f8dc4c); outline-offset: 2px; }
+.lesson-video-segments time { color: var(--desk-indigo, #2c4f9e); font: 12px var(--font-mono); white-space: nowrap; }
+.lesson-video-segments span { font: 13px/1.45 var(--font-family-body); overflow-wrap: anywhere; }
+.lesson-video-error { margin: 8px 0 0; color: #8b352f; font: 12px/1.4 var(--font-family-body); }
+
 /* ---------- Waiting screen: paper uncrumples, then gets written on (unreadable). Loop = 12s. ---------- */
 .paper-loader {
   position: absolute; inset: 0; z-index: 450; display: grid; place-content: center; justify-items: center; gap: 18px;

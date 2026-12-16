@@ -70,7 +70,14 @@ export type ImportedPaper = {
   pdfData?: Blob
   ocrUsed?: boolean
   learningState?: LearningState
-  lessonState?: { plan: TeachingPlan; checkpointIndex: number; sourceIds?: string[] }
+  lessonState?: {
+    plan: TeachingPlan
+    checkpointIndex: number
+    sourceIds?: string[]
+    transcript?: Array<{ role: 'Tutor' | 'You'; text: string }>
+    pendingJob?: { jobId: string; paperId: string } | null
+    omittedSources?: Array<{ id: string; title: string; reason: string }>
+  }
   importedAt: string
   sourceKind?: LearningSource['kind']
   sourceSegments?: SourceSegment[]
@@ -247,15 +254,57 @@ export function saveLearningOutcome(paperId: string, updateGraph: GraphUpdate, u
   }), updateProfile)
 }
 
-export function saveLearningPlan(paper: ImportedPaper, plan: TeachingPlan, updateGraph: GraphUpdate, resetAssessments: boolean, checkpointIndex = 0, sourceIds?: string[]): Promise<LearningWrite> {
+export function saveLearningPlan(
+  paper: ImportedPaper,
+  plan: TeachingPlan,
+  updateGraph: GraphUpdate,
+  resetAssessments: boolean,
+  checkpointIndex = 0,
+  sourceIds?: string[],
+  pendingJob?: { jobId: string; paperId: string } | null,
+  omittedSources?: Array<{ id: string; title: string; reason: string }>,
+): Promise<LearningWrite> {
   return updatePaperAndKnowledge(paper.id, updateGraph, saved => {
     const learningState = saved.learningState || { assessments: {}, practice: [] }
+    const nextPendingJob = pendingJob !== undefined ? (pendingJob || undefined) : saved.lessonState?.pendingJob
+    const nextOmitted = omittedSources !== undefined ? omittedSources : saved.lessonState?.omittedSources
     return {
       ...saved,
-      lessonState: { plan, checkpointIndex, sourceIds: sourceIds?.length ? sourceIds : [paper.id] },
+      lessonState: {
+        plan,
+        checkpointIndex,
+        sourceIds: sourceIds?.length ? sourceIds : [paper.id],
+        ...(!resetAssessments && saved.lessonState?.transcript ? { transcript: saved.lessonState.transcript } : {}),
+        ...(nextPendingJob ? { pendingJob: nextPendingJob } : {}),
+        ...(nextOmitted?.length ? { omittedSources: nextOmitted } : {}),
+      },
       ...(resetAssessments ? { learningState: { ...learningState, assessments: {} } } : {}),
     }
   })
+}
+
+/** Patches `lessonState` on the latest persisted revision so async callbacks cannot overwrite newer plans. */
+export async function updatePaperLessonFields(
+  paperId: string,
+  patch: (current: ImportedPaper['lessonState'] | undefined, paper: ImportedPaper) => ImportedPaper['lessonState'] | undefined,
+): Promise<ImportedPaper> {
+  for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt++) {
+    const { paper: stored } = await api<{ paper: StoredPaper }>(`${LIBRARY}/papers/${paperId}`)
+    const current = withBinary(stored)
+    const nextLessonState = patch(current.lessonState, current)
+    const updatedPaper = { ...current, lessonState: nextLessonState }
+    const { stored: record } = splitBinary(updatedPaper)
+    try {
+      await api(`${LIBRARY}/papers/${paperId}`, {
+        method: 'PUT',
+        json: { paper: { ...record, blobTypes: stored.blobTypes, sourceFrames: stored.sourceFrames }, rev: stored.rev || 0 },
+      })
+      return updatedPaper
+    } catch (error) {
+      if (!isConflict(error)) throw error
+    }
+  }
+  throw new Error('Your lesson state kept changing in another tab. Reload and try again.')
 }
 
 function refsForPages(pages: number[], segments?: SourceSegment[]) {

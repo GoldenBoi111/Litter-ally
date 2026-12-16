@@ -6,7 +6,7 @@ import type { ImportedPaper } from '@/storage'
 const PREVIEW_POINTS = [{ x: 24, y: 28 }, { x: 73, y: 23 }, { x: 33, y: 72 }, { x: 77, y: 73 }]
 
 function ProjectPreview({ project, papers }: { project: Project; papers: ImportedPaper[] }) {
-  const links = project.synthesisFor === projectSynthesisKey(project) ? project.synthesis?.connections || [] : []
+  const links = project.synthesisFor === projectSynthesisKey(project, papers) ? project.synthesis?.connections || [] : []
   const ids = [...new Set([...links.flatMap(link => [link.leftId, link.rightId]), ...project.sourceIds])]
     .filter(id => project.sourceIds.includes(id)).slice(0, PREVIEW_POINTS.length)
   const visibleLinks = links.filter(link => ids.includes(link.leftId) && ids.includes(link.rightId)).slice(0, 6)
@@ -26,9 +26,10 @@ function ProjectPreview({ project, papers }: { project: Project; papers: Importe
   </div>
 }
 
-function ProjectFacts({ project }: { project: Project }) {
-  const sources = project.sourceIds.length
-  const links = project.synthesisFor === projectSynthesisKey(project) ? project.synthesis?.connections.length : null
+function ProjectFacts({ project, papers }: { project: Project; papers: ImportedPaper[] }) {
+  const contentIds = project.sourceIds.filter(id => papers.find(p => p.id === id)?.documentRole !== 'process')
+  const sources = contentIds.length
+  const links = project.synthesisFor === projectSynthesisKey(project, papers) ? project.synthesis?.connections.length : null
   const reviewed = (project.reviewedSourceIds || []).filter(id => project.sourceIds.includes(id)).length
   return <span className="project-facts">
     <span>{sources} {sources === 1 ? 'source' : 'sources'}</span>
@@ -79,7 +80,7 @@ export function ProjectsPage({ projects, papers, loading = false, onOpen, onCrea
               <p className="projects-eyebrow">Project board</p>
               <h3>{featured.name}</h3>
               <p className="project-description">{featured.description || 'Your sources and their connections live together here.'}</p>
-              <ProjectFacts project={featured} />
+              <ProjectFacts project={featured} papers={papers} />
               <div className="project-actions"><Button onClick={() => onOpen(featured.id)}>Open board <span aria-hidden="true">↗</span></Button><button className="project-remove" onClick={() => onDelete(featured)} aria-label={`Delete ${featured.name}`}>Delete project</button></div>
             </div>
             <ProjectPreview project={featured} papers={papers} />
@@ -91,7 +92,7 @@ export function ProjectsPage({ projects, papers, loading = false, onOpen, onCrea
             <button className="project-list-open" onClick={() => onOpen(project.id)} aria-label={`Open board ${project.name}`}>
               <span className="project-list-mark" aria-hidden="true">{project.name.charAt(0).toUpperCase()}</span>
               <span className="project-list-copy"><strong>{project.name}</strong><small>{project.description || 'Open this board to explore its sources.'}</small></span>
-              <ProjectFacts project={project} />
+              <ProjectFacts project={project} papers={papers} />
               <span className="project-list-arrow" aria-hidden="true">↗</span>
             </button>
             <button className="project-list-delete" onClick={() => onDelete(project)} aria-label={`Delete ${project.name}`} title="Delete project; sources remain in your library">×</button>

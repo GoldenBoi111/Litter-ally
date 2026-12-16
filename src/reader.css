@@ -1,0 +1,102 @@
+/* Hallmark · shape: app screen · genre: editorial · theme: brand · redesign: full
+ * paper: existing parchment · accent: existing indigo · display: Newsreader · body: DM Sans
+ * nav: kept · signature: source beside its explanation · states: loading, empty, error, full
+ * axes: light/roman-serif/cool · posture: restrained · contrast: reviewed · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R5 V3 · weakest: V, retained the familiar shell and made the source the focus */
+/* Hallmark · waive 28b · video has native controls and a saved poster when available · imported recordings may have no saved preview frame */
+/* Hallmark · waive 39b · book-cover previews are the source objects, not compact toolbar controls · full covers keep the bookcase usable as a shelf */
+/* Hallmark · dismissed 49 · microphone copy branches are mutually exclusive; the visible Hold to talk label fits its own rail */
+@import './reader-tokens.css';
+
+html,body { overflow-x: clip; min-width:0; }
+.app-shell { height:100dvh; min-height:0; display:flex; flex-direction:column; overflow:clip; font:400 16px/1.5 var(--reader-ui); color:var(--reader-ink); background:var(--reader-paper); }
+.app-shell .workspace { flex:1; min-height:0; overflow:clip; }
+.app-shell .canvas-column { min-height:0; overflow:clip; }
+.app-shell .topbar { flex:none; height:64px; padding:0 24px; background:var(--reader-surface); border-bottom:1px solid var(--reader-rule); }
+.app-shell .topbar .crumbs { min-width:0; flex:1; gap:12px; }
+.app-shell .crumb-current { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:400 14px var(--reader-ui); }
+.app-shell .top-actions { flex:none; gap:8px; }
+.app-shell .topbar [data-slot='button'] { font:500 14px var(--reader-ui); }
+.app-shell :is(h1,h2) { min-width:0; overflow-wrap:break-word; text-wrap:balance; }
+.app-shell :is(button,input,textarea,summary):focus-visible { outline:2px solid var(--reader-accent); outline-offset:3px; transition:none; }
+.app-shell :is(.bookcase-home,.source-reader,.overview-page,.lesson-bar,.topbar) button:not(.brand) { font-family:var(--reader-ui); border-radius:var(--reader-radius); box-shadow:none; letter-spacing:normal; text-transform:none; }
+.app-shell :is(.bookcase-home,.source-reader,.overview-page,.lesson-bar,.topbar) [data-slot='button'] { border:1px solid var(--reader-rule); background:var(--reader-surface); color:var(--reader-ink); min-height:40px; height:auto; padding:8px 16px; font-weight:500; }
+.app-shell :is(.bookcase-home,.source-reader,.overview-page,.lesson-bar,.topbar) [data-variant='default'] { background:var(--reader-accent); color:var(--reader-on-accent); border-color:var(--reader-accent); }
+.app-shell :is(.bookcase-home,.source-reader,.overview-page,.lesson-bar,.topbar) [data-variant='ghost'] { border-color:transparent; background:transparent; }
+.app-shell :is(.bookcase-home,.source-reader,.overview-page,.lesson-bar,.topbar) svg[data-ink] { display:none; }
+.app-shell button:hover:not(:disabled) { filter:none; }
+.app-shell :is(.bookcase-home,.source-reader,.lesson-bar,.topbar) [data-slot='button']:hover:not(:disabled) { background:var(--reader-tint); color:var(--reader-ink); }
+.app-shell :is(.bookcase-home,.source-reader,.lesson-bar,.topbar) [data-variant='default']:hover:not(:disabled) { background:var(--reader-accent-hover); color:var(--reader-on-accent); }
+.app-shell button:active:not(:disabled) { transform:translateY(1px); }
+.app-shell button:disabled { opacity:1; background:var(--reader-tint); color:var(--reader-muted); border-color:var(--reader-rule); cursor:not-allowed; }
+.bookcase-home,.source-reader { height:100%; overflow-y:auto; overflow-x:clip; background:var(--reader-paper); }
+.bookcase-collections { max-width:var(--reader-max); margin:auto; padding:24px 32px; }
+.bookcase-collections summary { cursor:pointer; color:var(--reader-muted); font:400 14px var(--reader-ui); }
+.bookcase-collections .projects-page { height:auto; margin-top:24px; }
+.reader-source-list { list-style:none; padding:0; }.reader-source-list li { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 0; border-bottom:1px solid var(--reader-rule); }
+.reader-toolbar { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:24px; padding:12px 24px; border-bottom:1px solid var(--reader-rule); background:var(--reader-surface); }
+.reader-toolbar h1 { margin:0; font:500 18px/1.3 var(--reader-ui); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.reader-toolbar>span { margin-left:auto; white-space:nowrap; font:400 13px var(--reader-ui); color:var(--reader-muted); }
+.reader-layout { display:grid; grid-template-columns:minmax(0,1fr) 250px; gap:40px; align-items:start; max-width:var(--reader-max); margin:auto; padding:32px; }
+.reader-document { min-width:0; }
+.reader-document video { display:block; width:100%; max-height:65vh; background:var(--reader-ink); }
+.reader-document audio { width:100%; margin-bottom:24px; }
+.reader-pdf { position:relative; }.reader-pdf canvas,.reader-image { display:block; width:100%; height:auto; box-shadow:0 2px 16px var(--reader-shadow); }
+.reader-page-text { max-width:65ch; margin:auto; padding:32px 24px; font:400 18px/1.8 var(--reader-book); overflow-wrap:break-word; }
+.reader-page-text h2 { margin:0 0 20px; font:400 13px/1.5 var(--reader-ui); color:var(--reader-muted); }.reader-page-text p { margin:0; white-space:pre-wrap; }
+.reader-transcription { margin-top:24px; border-top:1px solid var(--reader-rule); }
+.reader-help { position:sticky; top:100px; border-left:1px solid var(--reader-rule); padding:0 0 0 24px; background:transparent; }
+.reader-help h2 { margin:0 0 16px; font:500 26px/1.25 var(--reader-book); }.reader-help>p { margin:0 0 20px; font:400 15px/1.6 var(--reader-ui); color:var(--reader-muted); }
+.reader-help button { width:100%; white-space:normal; }.reader-help .reader-help-note { margin:16px 0 0; font-size:13px; }
+.reader-help blockquote { margin:16px 0; border-left:2px solid var(--reader-accent); padding-left:16px; max-height:160px; overflow:auto; font:400 16px/1.5 var(--reader-book); }
+.reader-pagination { display:flex; align-items:center; justify-content:center; gap:20px; padding:16px 24px 32px; }
+.reader-pagination label { font:400 14px var(--reader-ui); }.reader-pagination input { width:52px; min-height:40px; text-align:center; background:var(--reader-surface); border:1px solid var(--reader-rule); border-radius:var(--reader-radius); color:var(--reader-ink); }
+/* The canvas and companion are separate regions, never competing overlays. */
+.app-shell[data-view='lesson'] .canvas-area { display:grid; grid-template-columns:var(--reader-rail) minmax(0,1fr); grid-template-rows:minmax(0,1fr); overflow:clip; }
+.app-shell[data-view='lesson'] .canvas-area>.tl-container { position:relative!important; inset:auto!important; grid-column:2; grid-row:1; width:100%; height:100%; min-width:0; }
+.app-shell[data-view='lesson'] .canvas-loading { grid-column:2; grid-row:1; }
+.app-shell[data-view='lesson'] .agent-cursor { left:var(--reader-rail); }
+.app-shell .lesson-bar { position:relative; inset:auto; grid-column:1; grid-row:1; width:100%; max-width:none; height:100%; min-height:0; z-index:1; display:flex; flex-direction:column; align-items:stretch; gap:0; overflow-y:auto; background:var(--reader-surface); border-right:1px solid var(--reader-rule); }
+.app-shell .lesson-dock { flex:none; padding:16px; border:0; border-bottom:1px solid var(--reader-rule); border-radius:0; box-shadow:none; background:transparent; gap:12px; }
+.app-shell .dock-row { flex-wrap:wrap; gap:8px; }.app-shell .dock-main-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; }.app-shell .dock-step { font:400 12px var(--reader-ui); text-align:center; padding:0; max-width:none; }
+.app-shell .dock-utility-row { border:0; padding:0; }.app-shell .dock-sep { display:none; }
+.app-shell .lesson-dock button { height:36px; min-height:36px; min-width:32px; padding:0 12px; font:500 13px var(--reader-ui); border:1px solid var(--reader-rule); border-radius:var(--reader-radius); color:var(--reader-ink); background:var(--reader-surface); }
+.app-shell .lesson-dock .dock-primary { background:var(--reader-accent); color:var(--reader-on-accent); border-color:var(--reader-accent); }
+.app-shell .lesson-dock button[aria-expanded='true'],.app-shell .lesson-dock button[aria-pressed='true'] { background:var(--reader-tint); }
+.app-shell .lesson-text-chat,.app-shell .lesson-map { position:relative; inset:auto; flex:1 1 0; width:100%; max-width:none; max-height:none; min-height:0; padding:16px; border:0; border-radius:0; box-shadow:none; background:transparent; overflow:auto; }
+.app-shell .lesson-text-chat { display:flex; gap:16px; }.app-shell .lesson-text-history { flex:1; min-height:0; margin:0; padding:0; overflow-y:auto; }
+.app-shell .lesson-text-history li { margin:0 0 20px; padding:0; background:transparent; border:0; }.app-shell .lesson-text-history b { font:500 13px var(--reader-ui); color:var(--reader-muted); }.app-shell .lesson-text-history p,.app-shell .text-chat-empty { font:400 15px/1.6 var(--reader-ui); }
+.app-shell .lesson-text-form { flex:none; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; padding:0; border:0; background:transparent; }.app-shell .lesson-text-label { grid-column:1/-1; font:500 13px var(--reader-ui); }.app-shell .lesson-text-form textarea { min-width:0; min-height:80px; background:var(--reader-paper); border:1px solid var(--reader-rule); border-radius:var(--reader-radius); padding:12px; font:400 14px/1.5 var(--reader-ui); color:var(--reader-ink); }.app-shell .lesson-text-form button { align-self:end; background:var(--reader-accent); color:var(--reader-on-accent); border-color:var(--reader-accent); font:500 14px var(--reader-ui); }
+.app-shell .lesson-text-hint { font:400 12px var(--reader-ui); color:var(--reader-muted); }
+.app-shell .lesson-waiting,.app-shell .lesson-captions { position:relative; inset:auto; flex:none; width:auto; max-width:none; transform:none; translate:none; margin:0; padding:12px 16px; border:0; border-top:1px solid var(--reader-rule); background:var(--reader-paper); color:var(--reader-muted); box-shadow:none; font:400 13px/1.5 var(--reader-ui); }
+.app-shell .lesson-captions p { margin:0; font:inherit; color:inherit; background:transparent; padding:0; }.app-shell .lesson-waiting-spinner { display:none; }
+.app-shell .talk-pill { position:relative; inset:auto; flex:none; margin:0 16px 16px; min-height:44px; padding:12px; border:1px solid var(--reader-rule); border-radius:var(--reader-radius); box-shadow:none; background:var(--reader-tint); color:var(--reader-ink); animation:none; transform:none; font:400 14px var(--reader-ui); }
+.app-shell .talk-pill:hover,.app-shell .talk-pill.is-talking { transform:none; box-shadow:none; }.app-shell .talk-orb { display:none; }.app-shell .keycap { font:400 12px var(--reader-ui); }.app-shell .talk-copy { font:inherit; }.app-shell .talk-copy b { font:500 14px var(--reader-ui); }
+.app-shell .reader-handoff-error { position:relative; inset:auto; width:auto; max-width:none; margin:16px; padding:12px; background:var(--reader-paper); border:1px solid var(--reader-error); border-radius:var(--reader-radius); color:var(--reader-error); font:400 14px/1.5 var(--reader-ui); }
+.app-shell .reader-handoff-error p { margin:0 0 12px; }.lesson-bar:has(.reader-handoff-error) .lesson-captions[role='alert'] { display:none; }
+@media(max-width:850px) {
+  .reader-layout { grid-template-columns:minmax(0,1fr); gap:24px; padding:20px; }.reader-help { position:static; padding:24px 0 0; border-left:0; border-top:1px solid var(--reader-rule); }.reader-toolbar { padding:12px 16px; gap:12px; }.reader-toolbar>span { display:none; }
+  .app-shell[data-view='lesson'] .canvas-area { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(240px,1fr) minmax(280px,50%); }
+  .app-shell[data-view='lesson'] .canvas-area>.tl-container,.app-shell[data-view='lesson'] .canvas-loading { grid-column:1; grid-row:1; }
+  .app-shell .lesson-bar { grid-column:1; grid-row:2; border:0; border-top:1px solid var(--reader-rule); }.app-shell .lesson-dock { padding:12px 16px; }.app-shell .dock-main-row { display:none; }.app-shell .lesson-text-chat { flex-basis:0; } .app-shell .lesson-text-form textarea { min-height:52px; resize:none; } .app-shell[data-view='lesson'] .wordmark-text { display:none; }.app-shell[data-view='lesson'] .agent-cursor { left:0; }.bookcase-collections { padding:24px 20px; }
+  .app-shell .topbar { height:60px; padding:0 16px; }.app-shell .topbar .crumb-current,.app-shell .topbar .crumb-sep { display:none; }.reader-toolbar h1 { font-size:16px; }.reader-pagination { gap:12px; }.reader-pagination label { font-size:13px; }
+}
+@media(prefers-reduced-motion:reduce) { .app-shell *, .app-shell *::before, .app-shell *::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }
+
+.app-shell .talk-copy { white-space:normal; }
+
+.app-shell .tl-container.tl-theme__light { --tl-font-sans:var(--reader-ui); --tl-font-serif:var(--reader-book); }
+.app-shell .lesson-captions { display:block; translate:none; text-align:left; overflow-wrap:break-word; }
+.app-shell .lesson-text-history li { flex:none; background:transparent; align-self:stretch; border:0; }
+.app-shell .lesson-bar:has(.lesson-text-chat) .lesson-captions:not([role='alert']) { display:none; }
+.app-shell .lesson-dock button[aria-expanded='true'],.app-shell .lesson-dock button[aria-pressed='true'] { background:var(--reader-tint)!important; border-color:var(--reader-rule)!important; }
+.app-shell .lesson-map-header h2,.app-shell .lesson-map-header strong { font-family:var(--reader-ui); }
+.reader-page-text p { font:inherit; line-height:inherit; }
+.app-shell .tl-container .tl-rich-text p { font:inherit; line-height:inherit; margin:0; letter-spacing:normal; }
+.app-shell .lesson-text-form textarea,.reader-pagination input { border-color:var(--reader-field); }
+.app-shell .project-preview-label { color:var(--reader-ink); background:var(--reader-paper); padding:4px 8px; }
+.app-shell .tl-watermark_SEE-LICENSE button { white-space:nowrap; }
+
+.app-shell [data-testid='tl-watermark-unlicensed'] button { white-space:nowrap; width:max-content; max-width:none; }
+.app-shell .lesson-composer { position:sticky; bottom:0; z-index:1; flex:none; display:grid; gap:8px; padding-top:12px; background:var(--reader-surface); }
+.app-shell .talk-copy,.app-shell .talk-copy b { color:inherit; }

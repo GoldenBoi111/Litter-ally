@@ -1,14 +1,18 @@
+import { Bookcase } from './Bookcase'
+import { SourceReader, type ReaderMoment } from './SourceReader'
+import { explanationQuestion } from './reader-context.mjs'
+import { readingPlan } from './readingMode'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Confetti from 'react-confetti'
 import { Button } from './components/ui/button'
 import { Input } from './components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from './components/ui/tabs'
-import { DefaultStylePanel, toRichText, useEditor, useValue, type Editor, type TLUiStylePanelProps } from 'tldraw'
+import { DefaultStylePanel, createShapeId, toRichText, useEditor, useValue, type Editor, type TLUiStylePanelProps } from 'tldraw'
 import 'tldraw/tldraw.css'
-import { latestConceptEvidence, listPapers, loadPaperBinary, loadKnowledgeGraph, loadLearningProfile, mergeTaughtKnowledge, paperCanvasPersistenceKey, readApiJson, recordPlanKnowledge, relevantKnowledge, saveLearningOutcome, saveLearningPlan, savePaper, type ImportedPaper, type LearningEvidence } from './storage'
-import { readPaperEvidence, readPaperPage } from './paper-text.mjs'
+import { latestConceptEvidence, listPapers, loadPaperBinary, loadKnowledgeGraph, loadLearningProfile, mergeTaughtKnowledge, paperCanvasPersistenceKey, readApiJson, recordPlanKnowledge, relevantKnowledge, saveLearningOutcome, saveLearningPlan, savePaper, updatePaperLessonFields, type ImportedPaper, type LearningEvidence } from './storage'
+import { readPaperEvidence, readPaperPage, questionPages } from './paper-text.mjs'
 import { applyDiagramPlan, applyTeachingBeat, buildCheckpointBrief, formatCheckpointBrief, getSelectionContext, getSelectionImage, getTeachingExecutionState, getWhiteboardContext, requestDiagramPlan, type DiagramBrief, type TeachingBeat, type TeachingPlan } from './lessonAgent'
-import { extractTaughtKnowledge, mergeCourseJob, readCourseJob, requestAdaptivePlan, requestAdaptiveRevision, requestDiagnosticTurn, requestFastPlan, shareDiagnosticWithPlanner, defaultLearningGoal, type DiagnosticTurn } from './learning'
+import { buildCombinedLessonMaterial, extractTaughtKnowledge, formatCourseJobStage, mergeCourseJob, readCourseJob, requestAdaptivePlan, requestAdaptiveRevision, requestDiagnosticTurn, requestFastPlan, shareDiagnosticWithPlanner, defaultLearningGoal, type DiagnosticTurn } from './learning'
 import { AIMD, languageGuide, nextLevel, readLearnerSignal, type AimdSignal } from './aimd'
 import { DiagnosticChat } from './DiagnosticChat'
 import { finishPdfExtraction, type PdfExtraction } from './pdfImport'
@@ -42,29 +46,22 @@ type IntakePanelProps = {
 
 const CURRENT_PAPER_KEY = 'margin-library:current-paper'
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
-type View = 'projects' | 'overview' | 'board' | 'lesson'
+type View = 'projects' | 'overview' | 'board' | 'lesson' | 'reader'
 
 function readRoute() {
   const parts = window.location.pathname.split('/').filter(Boolean)
   if (parts[0] === 'projects' && parts[1]) return {
-    view: parts[2] === 'sources' ? 'overview' as View : parts[2] === 'lesson' ? 'lesson' as View : 'board' as View,
-    projectId: parts[1], sourceId: parts[2] === 'lesson' ? parts[3] || null : null,
+    view: parts[2] === 'sources' ? 'overview' as View : parts[2] === 'read' ? 'reader' as View : parts[2] === 'lesson' ? 'lesson' as View : 'board' as View,
+    projectId: parts[1], sourceId: ['lesson', 'read'].includes(parts[2]) ? parts[3] || null : null,
   }
+  if (parts[0] === 'read') return { view: 'reader' as View, projectId: null, sourceId: parts[1] || null }
   if (parts[0] === 'lesson') return { view: 'lesson' as View, projectId: null, sourceId: parts[1] || null }
   return { view: 'projects' as View, projectId: null, sourceId: null }
 }
 
 function routePath(view: View, projectId: string | null, sourceId: string | null) {
-  if (view === 'projects' || !projectId) return view === 'lesson' && sourceId ? `/lesson/${encodeURIComponent(sourceId)}` : '/projects'
-  return `/projects/${encodeURIComponent(projectId)}${view === 'board' ? '' : view === 'overview' ? '/sources' : `/lesson/${encodeURIComponent(sourceId || '')}`}`
-}
-
-function combineLearningSources(sources: ImportedPaper[]) {
-  const segments = sources.flatMap(source => (source.sourceSegments || []).map(segment => ({ ...segment, sourceId: source.id, sourceTitle: source.title })))
-  const text = sources.length === 1
-    ? sources[0].text
-    : segments.map((segment, index) => `[Page ${index + 1} of ${segments.length}]\n[Source: ${segment.sourceTitle} · ${segment.locator.kind}]\n${segment.text}`).join('\n\n')
-  return { segments, text }
+  if (view === 'projects' || !projectId) return (view === 'lesson' || view === 'reader') && sourceId ? `/${view === 'reader' ? 'read' : 'lesson'}/${encodeURIComponent(sourceId)}` : '/projects'
+  return `/projects/${encodeURIComponent(projectId)}${view === 'board' ? '' : view === 'overview' ? '/sources' : `/${view === 'reader' ? 'read' : 'lesson'}/${encodeURIComponent(sourceId || '')}`}`
 }
 
 /** Style controls appear only while something is selected or a drawing tool is active. */
@@ -95,7 +92,7 @@ function IntakePanel({ busy, progress, error, onFiles, onUrl, onTopic }: IntakeP
       </Tabs>
       {mode === 'file' ? (
         <div className={`drop-zone ${dragging ? 'dragging' : ''}`} onDragEnter={event => { event.preventDefault(); setDragging(true) }} onDragOver={event => event.preventDefault()} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false) }} onDrop={event => { event.preventDefault(); setDragging(false); onFiles(Array.from(event.dataTransfer.files)) }}>
-          <input ref={inputRef} className="file-input" type="file" accept=".pdf,.txt,.md,.markdown,.csv,.docx,.pptx,.xlsx,.ts,.tsx,.js,.jsx,.mjs,.py,.java,.go,.rs,.c,.h,.cpp,.cs,.rb,.php,.sh,.sql,.json,.yaml,.yml,.toml,.xml,image/*,audio/*" multiple aria-label="Choose learning material files" onChange={event => { if (event.currentTarget.files) onFiles(Array.from(event.currentTarget.files)); event.currentTarget.value = '' }} />
+          <input ref={inputRef} className="file-input" type="file" accept=".pdf,.txt,.md,.markdown,.csv,.docx,.pptx,.xlsx,.ts,.tsx,.js,.jsx,.mjs,.py,.java,.go,.rs,.c,.h,.cpp,.cs,.rb,.php,.sh,.sql,.json,.yaml,.yml,.toml,.xml,image/*,audio/*,video/*" multiple aria-label="Choose learning material files" onChange={event => { if (event.currentTarget.files) onFiles(Array.from(event.currentTarget.files)); event.currentTarget.value = '' }} />
           <div className="upload-symbol">+</div>
           <b>{dragging ? 'Drop files to import' : 'Drop learning material here'}</b>
           <span>or <button type="button" className="browse-link" onClick={() => inputRef.current?.click()}>choose files</button></span>
@@ -146,10 +143,14 @@ function initializePaperCanvas(editor: Editor, paper: ImportedPaper) {
 
 export default function App({ user, onUserUpdated, onSignOut, notice }: { user: User; onUserUpdated: (user: User) => void; onSignOut: () => void; notice?: string }) {
   const editorRef = useRef<Editor | null>(null)
+  const tutorDiagramBoundsRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null)
+  const [showReturnToTutor, setShowReturnToTutor] = useState(false)
   const modalRef = useRef<HTMLDialogElement>(null)
   const planRef = useRef<TeachingPlan | null>(null)
   const checkpointIndexRef = useRef(0)
   const tutorRef = useRef<HybridTutor | null>(null)
+  const tutorStatusRef = useRef<TutorStatus>('idle')
+  const boardGestureRef = useRef<{ editor: Editor; tutor: HybridTutor; beforeShapeIds: Set<string>; interruptedWhileTalking: boolean } | null>(null)
   const drawAbortRef = useRef<AbortController | null>(null)
   /** Diagrams draw in the background while beats run, so they get their own abort handle. */
   const diagramAbortRef = useRef<AbortController | null>(null)
@@ -166,6 +167,14 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
   const [addOpen, setAddOpen] = useState(false)
   const [view, setView] = useState<View>(route.view)
   const [accountOpen, setAccountOpen] = useState(false)
+  const [whiteboardReady, setWhiteboardReady] = useState(false)
+  const [readerMoment, setReaderMoment] = useState<ReaderMoment | null>(null)
+  const [handoffError, setHandoffError] = useState('')
+  const navigationVersion = useRef(0)
+  const processingMoment = useRef<ReaderMoment | null>(null)
+  const readerAudio = useRef<AudioContext | null>(null)
+  const pageContext = useRef({ view, currentId })
+  pageContext.current = { view, currentId }
   const [projects, setProjects] = useState<Project[]>([])
   const projectsRef = useRef(projects)
   projectsRef.current = projects
@@ -186,24 +195,31 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
   const activeProjectIdRef = useRef(activeProjectId)
   activeProjectIdRef.current = activeProjectId
   const navigate = useCallback((next: View, projectId = activeProjectId, sourceId = currentId) => {
-    window.history.pushState({}, '', routePath(next, projectId, sourceId))
+    navigationVersion.current += 1
+    const path = routePath(next, projectId, sourceId)
+    if (window.location.pathname !== path) window.history.pushState({}, '', path)
+    routeSourceId.current = (next === 'lesson' || next === 'reader') ? sourceId : null
     setView(next)
     setActiveProjectId(projectId)
-    if (next === 'lesson' && sourceId) setCurrentId(sourceId)
+    if ((next === 'lesson' || next === 'reader') && sourceId) setCurrentId(sourceId)
   }, [activeProjectId, currentId])
   useEffect(() => {
     const onPopState = () => {
+      navigationVersion.current += 1
       const next = readRoute()
+      routeSourceId.current = next.sourceId
       setView(next.view)
       setActiveProjectId(next.projectId)
-      if (next.sourceId) setCurrentId(next.sourceId)
+      setCurrentId(next.sourceId)
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
   const [returnView, setReturnView] = useState<View>('overview')
   const [projectsLoaded, setProjectsLoaded] = useState(false)
+  const lessonGenRef = useRef(0)
   const startGuidedLesson = (extra: string[], goal: string) => {
+    lessonGenRef.current += 1
     setSelectedSourceIds(extra)
     completionCelebratedRef.current = false
     setLessonComplete(false)
@@ -213,6 +229,7 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
     setCheckpointIndex(0)
     tutorRef.current?.close()
     tutorRef.current = null
+    transcriptRef.current = []
     setTranscript([])
     setTutorStatus('idle')
     setPendingGoal({ goal, extra })
@@ -229,7 +246,10 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
   const titleOf = (id: string) => papers.find(p => p.id === id)?.title || 'Source'
   const openLesson = (sourceId: string) => {
     if (papers.find(paper => paper.id === sourceId)?.documentRole === 'process') { setStatus('This process document guides lessons on content sources in the project.'); return }
-    enterLesson(sourceId, [], null)
+    tutorRef.current?.pause()
+    setWhiteboardReady(false)
+    setReaderMoment(null)
+    navigate('reader', activeProjectId, sourceId)
   }
   const openCompare = (a: string, b: string) => enterLesson(a, [b], COMPARE_GOAL(titleOf(a), titleOf(b)))
   const projectSources = activeProject ? activeProject.sourceIds.map(id => papers.find(p => p.id === id)).filter((p): p is ImportedPaper => Boolean(p)) : []
@@ -248,7 +268,7 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
   }
   const projectSummaries = useMemo(() => Object.fromEntries(Object.entries(activeProject?.summaries || {}).map(([id, s]) => [id, s.summary || s.tidbit])), [activeProject])
   const contentProject = activeProject ? { ...activeProject, sourceIds: contentSources.map(paper => paper.id), summaries: Object.fromEntries(contentSources.flatMap(paper => activeProject.summaries[paper.id] ? [[paper.id, activeProject.summaries[paper.id]]] : [])) } : null
-  const projectSynthesisCurrent = !!contentProject && contentProject.synthesisFor === projectSynthesisKey(contentProject)
+  const projectSynthesisCurrent = !!contentProject && contentProject.synthesisFor === projectSynthesisKey(contentProject, papers)
   const projectAnalysisStatus = activeProject && contentSources.some(paper => !isCurrentSummary(activeProject.summaries[paper.id]))
     ? 'Reading sources…'
     : activeProject && contentSources.length > 1 && !projectSynthesisCurrent ? 'Finding connections…' : null
@@ -326,29 +346,51 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
     agentCursorHideRef.current = window.setTimeout(() => { cursor.hidden = true }, 220)
   }, [])
 
-  const currentPaper = useMemo(() => {
+  const currentMaterial = useMemo(() => {
     const primary = papers.find(paper => paper.id === currentId)
     if (!primary) return null
-    const ids = [...new Set([primary.id, ...selectedSourceIds])]
-    const sources = ids.map(id => papers.find(paper => paper.id === id)).filter((paper): paper is ImportedPaper => Boolean(paper))
-    const { segments, text } = combineLearningSources(sources)
+    return { primary, combined: buildCombinedLessonMaterial(primary, selectedSourceIds, papers) }
+  }, [papers, currentId, selectedSourceIds])
+
+  const currentPaper = useMemo(() => {
+    if (!currentMaterial) return null
+    const { primary, combined } = currentMaterial
     return {
       ...primary,
-      sourceKind: sources.length === 1 ? primary.sourceKind : 'text',
-      title: sources.length === 1 ? primary.title : sources.map(source => source.title).join(' + '),
-      pageCount: segments.length,
-      characterCount: text.length,
-      text,
-      sourceSegments: segments,
+      sourceKind: combined.sourceKind,
+      title: combined.title,
+      pageCount: combined.pageCount,
+      characterCount: combined.text.length,
+      text: combined.text,
+      sourceSegments: combined.sourceSegments,
     }
-  }, [papers, currentId, selectedSourceIds])
+  }, [currentMaterial])
+  const currentPaperRef = useRef(currentPaper)
+  currentPaperRef.current = currentPaper
+  const papersRef = useRef(papers)
+  papersRef.current = papers
+  const selectedSourceIdsRef = useRef(selectedSourceIds)
+  selectedSourceIdsRef.current = selectedSourceIds
+  const omittedSourcesRef = useRef(currentMaterial?.combined.omittedSources || [])
+  omittedSourcesRef.current = currentMaterial?.combined.omittedSources || []
+
+  const videoSegments = useMemo(() => currentPaper?.sourceSegments?.flatMap((segment, index) => {
+    const source = papers.find(paper => paper.id === segment.sourceId)
+    return source?.sourceKind === 'video' && segment.locator.kind === 'time-range'
+      ? [{ pageNumber: index + 1, sourceTitle: source.title, text: segment.text, startSeconds: segment.locator.startSeconds, endSeconds: segment.locator.endSeconds }]
+      : []
+  }) || [], [currentPaper, papers])
 
   useEffect(() => {
     const applyMetadata = (items: ImportedPaper[]) => {
       setPapers(items)
       const rememberedId = localStorage.getItem(CURRENT_PAPER_KEY)
       const initialId = routeSourceId.current
-      setCurrentId(items.some(item => item.id === initialId) ? initialId : items.some(item => item.id === rememberedId) ? rememberedId : items[0]?.id || null)
+      const initialPaperExists = Boolean(initialId && items.some(item => item.id === initialId))
+      setCurrentId(initialId
+        ? initialPaperExists ? initialId : null
+        : items.some(item => item.id === rememberedId) ? rememberedId : items[0]?.id || null)
+      // Keep the URL's source through StrictMode's second metadata load.
       setLibraryReady(true)
     }
     listPapers(applyMetadata).then(setPapers).catch(reason => {
@@ -356,6 +398,25 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
       setLibraryReady(true)
     })
   }, [])
+
+  useEffect(() => {
+    if (!projectsLoaded || !libraryReady) return
+    if (activeProjectId && !activeProject) {
+      window.history.replaceState({}, '', '/projects')
+      routeSourceId.current = null
+      setView('projects')
+      setActiveProjectId(null)
+      setCurrentId(null)
+      setStatus('That project is no longer available. Choose another project.')
+    } else if ((view === 'lesson' || view === 'reader') && (routeSourceId.current || currentId) && !papers.some(paper => paper.id === (routeSourceId.current || currentId))) {
+      const next: View = activeProject ? 'overview' : 'projects'
+      window.history.replaceState({}, '', routePath(next, next === 'overview' ? activeProjectId : null, null))
+      routeSourceId.current = null
+      setView(next)
+      setCurrentId(null)
+      setStatus('That lesson is no longer available. Choose a source to continue.')
+    }
+  }, [activeProject, activeProjectId, currentId, libraryReady, papers, projectsLoaded, view])
 
   useEffect(() => {
     Promise.all([loadKnowledgeGraph(), loadLearningProfile()]).then(([graph, profile]) => {
@@ -371,45 +432,67 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
   useEffect(() => {
     if (currentId) localStorage.setItem(CURRENT_PAPER_KEY, currentId)
     else localStorage.removeItem(CURRENT_PAPER_KEY)
+    lessonGenRef.current += 1
     drawAbortRef.current?.abort(); diagramAbortRef.current?.abort()
     tutorRef.current?.close()
     tutorRef.current = null
     const saved = papers.find(paper => paper.id === currentId)?.lessonState
+    const savedTranscript = Array.isArray(saved?.transcript)
+      ? saved.transcript.filter(line => line && (line.role === 'Tutor' || line.role === 'You') && typeof line.text === 'string').slice(-8)
+      : []
     const savedSourceIds = saved?.sourceIds?.filter(id => id !== currentId && papers.some(paper => paper.id === id)) || []
-    const selectedSources = [papers.find(paper => paper.id === currentId), ...savedSourceIds.map(id => papers.find(paper => paper.id === id))].filter((paper): paper is ImportedPaper => Boolean(paper))
-    const combined = combineLearningSources(selectedSources)
-    const missingLessonSource = Boolean(saved?.sourceIds?.some(id => !papers.some(paper => paper.id === id))) || combined.segments.length > 300 || combined.text.length > 1_500_000
+    const primaryPaper = papers.find(paper => paper.id === currentId)
+    const combined = primaryPaper ? buildCombinedLessonMaterial(primaryPaper, savedSourceIds, papers) : null
+    const omittedExtra = Boolean(combined?.omittedSources.some(item => item.id !== currentId && item.reason === 'omitted'))
+    const missingLessonSource = Boolean(saved?.sourceIds?.some(id => !papers.some(paper => paper.id === id))) || !combined || omittedExtra
     setSelectedSourceIds(missingLessonSource ? [] : savedSourceIds)
     const restored = !missingLessonSource && saved?.plan.sessions.every(checkpoint => Array.isArray(checkpoint.sourcePages) && typeof checkpoint.pageFocus === 'string') ? saved : undefined
     const restoredIndex = restored ? Math.max(0, Math.min(restored.plan.sessions.length - 1, restored.checkpointIndex)) : 0
+    const truncatedNotice = (combined?.omittedSources || []).some(item => item.reason === 'truncated') || (restored?.omittedSources || []).some(item => item.reason === 'truncated')
     planRef.current = restored?.plan || null
     checkpointIndexRef.current = restoredIndex
     setPlan(restored?.plan || null)
     setCheckpointIndex(restoredIndex)
-    setTranscript([])
+    trackCourseJob(restored?.pendingJob?.jobId && restored.pendingJob.paperId === currentId ? { ...restored.pendingJob, status: 'running' } : null)
+    transcriptRef.current = restored ? savedTranscript : []
+    setTranscript(transcriptRef.current)
     setTutorStatus('idle')
     setTutorMicMuted(true)
-    setTutorDetail(missingLessonSource ? 'A source used by this saved lesson was removed. Rebuild the plan to continue.' : saved && !restored ? 'This lesson predates page-grounded teaching. Rebuild it to continue.' : '')
+    setTutorDetail(missingLessonSource
+      ? (omittedExtra ? 'One of this lesson’s sources no longer fits within the 300-segment / 1.5M character limit. Rebuild the plan to continue.' : 'A source used by this saved lesson was removed. Rebuild the plan to continue.')
+      : saved && !restored ? 'This lesson predates page-grounded teaching. Rebuild it to continue.'
+      : truncatedNotice ? 'Note: Some segments were trimmed to fit the 300-segment / 1.5M character limit.' : '')
     const entry = lessonEntryRef.current
     if (entry && entry.primary === currentId) { lessonEntryRef.current = null; startGuidedLesson(entry.extra, entry.goal) }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentId])
 
-  const persistLessonState = useCallback(async (nextPlan: TeachingPlan, nextCheckpoint: number, resetAssessments = false, targetPaper = currentPaper) => {
+  const persistLessonState = useCallback(async (nextPlan: TeachingPlan, nextCheckpoint: number, resetAssessments = false, targetPaper = currentPaperRef.current, nextTranscript = transcriptRef.current) => {
     if (!targetPaper) return
-    const savedPaper = papers.find(paper => paper.id === targetPaper.id) || targetPaper
-    const updated = {
-      ...savedPaper,
-      lessonState: { plan: nextPlan, checkpointIndex: nextCheckpoint, sourceIds: [targetPaper.id, ...selectedSourceIds.filter(id => id !== targetPaper.id)] },
-      ...(resetAssessments && savedPaper.learningState ? { learningState: { ...savedPaper.learningState, assessments: {} } } : {}),
-    }
-    setPapers(existing => existing.map(paper => paper.id === updated.id ? updated : paper))
+    const currentSourceIds = [targetPaper.id, ...selectedSourceIdsRef.current.filter(id => id !== targetPaper.id)]
+    const cappedTranscript = nextTranscript.slice(-8).map(line => ({ ...line, text: line.text.slice(-4000) }))
     try {
-      await savePaper(updated)
+      const updated = await updatePaperLessonFields(targetPaper.id, (existing, latestPaper) => {
+        const activePlan = planRef.current || nextPlan
+        const corpusChanged = Boolean(existing && JSON.stringify(existing.sourceIds || []) !== JSON.stringify(currentSourceIds))
+        const base = (!existing || corpusChanged)
+          ? { plan: activePlan, checkpointIndex: nextCheckpoint, sourceIds: currentSourceIds, ...(omittedSourcesRef.current.length ? { omittedSources: omittedSourcesRef.current } : {}) }
+          : existing
+        // Keep any newly merged multi-checkpoint plan already on disk instead of reverting to an older closure snapshot.
+        const preserveExistingPlan = !corpusChanged && existing?.plan && activePlan && existing.plan.sessions.length > activePlan.sessions.length
+        return {
+          ...base,
+          ...(preserveExistingPlan || (existing && !corpusChanged) ? {} : { plan: activePlan }),
+          checkpointIndex: nextCheckpoint,
+          transcript: cappedTranscript,
+          ...(resetAssessments && latestPaper.learningState ? {} : {}),
+        }
+      })
+      setPapers(existing => existing.map(paper => paper.id === updated.id ? updated : paper))
     } catch {
       setStatus('The lesson is active, but its latest checkpoint could not be saved.')
     }
-  }, [currentPaper, papers, selectedSourceIds])
+  }, [])
 
   useEffect(() => {
     const pauseWhenHidden = () => {
@@ -603,8 +686,31 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
         signal: controller.signal,
         onAction: setTutorDetail,
         onCursor: showAgentCursor,
+        onBounds: bounds => {
+          tutorDiagramBoundsRef.current = bounds
+          const view = editor.getViewportPageBounds()
+          setShowReturnToTutor(!(view.x <= bounds.x && view.y <= bounds.y && view.x + view.w >= bounds.x + bounds.w && view.y + view.h >= bounds.y + bounds.h))
+        },
       })
       setTutorDetail(`"${diagram.title}" is ready.`)
+      const nodeActions = diagramPlan.actions.filter((action): action is Extract<typeof action, { _type: 'create' }> => action._type === 'create')
+      const textActions = diagramPlan.actions.filter((action): action is Extract<typeof action, { _type: 'text' }> => action._type === 'text')
+      const nodes = new Map(nodeActions.map(action => [action.id, action.text]))
+      const edges = diagramPlan.actions.filter((action): action is Extract<typeof action, { _type: 'connect' }> => action._type === 'connect')
+      const arrows = diagramPlan.actions.flatMap((action, index) => action._type === 'arrow' ? [{ action, index }] : [])
+      const relationships = [
+        ...edges.map(edge => `${nodes.get(edge.fromId) || edge.fromId} --${edge.label}--> ${nodes.get(edge.toId) || edge.toId}`),
+        ...arrows.map(({ action, index }) => {
+          const source = diagramPlan.actions.slice(0, index).reverse().find((item): item is Extract<typeof item, { _type: 'text' }> => item._type === 'text')
+          const destination = diagramPlan.actions.slice(index + 1).find((item): item is Extract<typeof item, { _type: 'text' }> => item._type === 'text')
+          return `${source?.text || `point (${action.from.x}, ${action.from.y})`} --${action.label}--> ${destination?.text || `point (${action.to.x}, ${action.to.y})`}`
+        }),
+      ]
+      const parts = [...nodes.values(), ...textActions.map(action => action.text)]
+      if (parts.length || relationships.length) {
+        const partList = [...new Set(parts)].join('; ')
+        return `Completed "${diagram.title}". Diagram manifest: parts: ${partList || 'none'}. Directed relationships: ${relationships.join('; ') || 'none'}. Explain every listed part and relationship aloud in separate short teaching beats, including what each arrow connects and what its direction means, then briefly summarize the complete flow before continuing. Do not redraw the diagram.`
+      }
       return `Completed "${diagram.title}".`
     } catch (reason) {
       if (reason instanceof DOMException && reason.name === 'AbortError') return 'Drawing paused. Existing partial work remains on the canvas.'
@@ -616,6 +722,12 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
       hideAgentCursor()
     }
   }, [currentPaper, hideAgentCursor, showAgentCursor])
+
+  const returnToTutor = useCallback(() => {
+    const editor = editorRef.current
+    const bounds = tutorDiagramBoundsRef.current
+    if (editor && bounds) editor.zoomToBounds(bounds, { animation: { duration: 350 }, inset: Math.min(280, editor.getViewportScreenBounds().h * 0.4), targetZoom: 0.8 })
+  }, [])
 
   const presentTeachingBeat = useCallback(async (beat: TeachingBeat) => {
     const editor = editorRef.current
@@ -718,7 +830,7 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
 
   const moveCheckpoint = useCallback(async (direction: 'next' | 'previous') => {
     const activePlan = planRef.current
-    if (!activePlan) return 'No lesson is ready.'
+    if (!activePlan) return { message: 'No lesson is ready.' }
     // At the last checkpoint we have while the rest of the course is still being planned: wait, don't end the lesson.
     const job = courseJobRef.current
     if (direction === 'next' && checkpointIndexRef.current >= activePlan.sessions.length - 1 && job?.status === 'running' && job.paperId === currentPaper?.id) {
@@ -729,7 +841,7 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
       awaitingNextRef.current = true
       setStatus('Nice work. Your next checkpoint is being prepared...')
       setTutorDetail('The rest of the course is being planned from your sources; the next checkpoint opens as soon as it is ready.')
-      return 'The next checkpoint is still being prepared from the sources. Recap this checkpoint or answer the learner\'s questions; the next checkpoint opens automatically when it is ready.'
+      return { message: 'The next checkpoint is still being prepared from the sources. Recap this checkpoint or answer the learner\'s questions; the next checkpoint opens automatically when it is ready.' }
     }
     const delta = direction === 'next' ? 1 : -1
     const next = Math.max(0, Math.min(activePlan.sessions.length - 1, checkpointIndexRef.current + delta))
@@ -748,8 +860,7 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
     await persistLessonState(activePlan, next)
     checkpointTranscriptStartRef.current = transcriptRef.current.length
     const brief = buildCheckpointBrief(activePlan, next, knowledgeGraphRef.current, learnerEvidenceRef.current, currentPaper?.pageCount)
-    tutorRef.current?.setCheckpointBrief(brief)
-    return formatCheckpointBrief(brief)
+    return { message: formatCheckpointBrief(brief), brief }
   }, [currentPaper, persistLessonState, persistTaughtCheckpoint])
 
   // "Restart this concept" / "go back a step": wipe the tutor's marks for that concept (learner marks stay) and start it over.
@@ -779,6 +890,7 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
     const activePlan = planRef.current
     if (!activePlan) return
     const next = Math.max(0, Math.min(activePlan.sessions.length - 1, index))
+    if (next === checkpointIndexRef.current) return
     completionCelebratedRef.current = false
     setLessonComplete(false)
     drawAbortRef.current?.abort(); diagramAbortRef.current?.abort()
@@ -786,7 +898,7 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
     checkpointTranscriptStartRef.current = transcriptRef.current.length
     setCheckpointIndex(next)
     void persistLessonState(activePlan, next)
-    tutorRef.current?.updateCheckpointBrief(buildCheckpointBrief(activePlan, next, knowledgeGraph, learnerEvidence, currentPaper?.pageCount))
+    tutorRef.current?.continueFromCheckpointBrief(buildCheckpointBrief(activePlan, next, knowledgeGraph, learnerEvidence, currentPaper?.pageCount))
   }, [currentPaper, knowledgeGraph, learnerEvidence, persistLessonState])
 
   // ---------- AIMD language level and the diagnostic agent ----------
@@ -838,24 +950,6 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
     }
   }, [currentId, levelKey])
 
-  const openDiagnostic = useCallback((paper: ImportedPaper) => {
-    diagnosticResultRef.current = null
-    updateDiagnosticChat({ paperId: paper.id, turns: [], busy: true, done: false, summary: '', error: '' })
-    requestDiagnosticTurn({
-      paperTitle: paper.title, sourceKind: paper.sourceKind, pageCount: paper.pageCount, text: paper.text,
-      projectId: activeProjectIdRef.current, turns: [], languageGuide: languageGuide(languageLevelRef.current),
-    }).then(reply => {
-      const chat = diagnosticChatRef.current
-      // Open with a spoken big-picture overview from the cached source summary, then the first question (one tutor turn).
-      const summary = projectsRef.current.find(p => p.id === activeProjectIdRef.current)?.summaries[paper.id]
-      const overview = summary ? `Here's the big picture. ${summary.summary.slice(0, 500)} ${summary.keyIdeas.length ? `We'll look at ${summary.keyIdeas.slice(0, 3).join('; ')}.` : ''} ` : ''
-      if (chat?.paperId === paper.id) updateDiagnosticChat({ ...chat, busy: false, turns: [{ role: 'tutor', text: `${overview}${reply.question}` }] })
-    }, reason => {
-      const chat = diagnosticChatRef.current
-      if (chat?.paperId === paper.id) updateDiagnosticChat({ ...chat, busy: false, error: errorMessage(reason) })
-    })
-  }, [updateDiagnosticChat])
-
   const answerDiagnostic = useCallback(async (text: string) => {
     const chat = diagnosticChatRef.current
     const paper = currentPaper
@@ -881,8 +975,13 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
   }, [currentPaper, applyLanguageSignal, shareDiagnostic, updateDiagnosticChat])
 
   const startTutor = useCallback(async () => {
-    const activePlan = planRef.current
-    if (!currentPaper || !activePlan) return
+    if (!currentPaper) return
+    const sessionPaperId = currentPaper.id
+    const sessionGen = lessonGenRef.current
+    const activePlan = planRef.current || readingPlan(currentPaper.title)
+    if (!planRef.current) { planRef.current = activePlan; setPlan(activePlan); checkpointIndexRef.current = 0; setCheckpointIndex(0) }
+    tutorRef.current?.close()
+    tutorRef.current = null
     // The diagnostic has its own voice, microphone and hold-Space handler; running it alongside the live tutor
     // made the two talk over each other and fight for the mic. Closing it stops its speech and recording.
     if (diagnosticChatRef.current) updateDiagnosticChat(null)
@@ -893,11 +992,11 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
       return
     }
     setTutorStatus('connecting')
-    transcriptRef.current = []
-    checkpointTranscriptStartRef.current = 0
-    setTranscript([])
+    const savedTranscript = transcriptRef.current
+    checkpointTranscriptStartRef.current = savedTranscript.length
     setTutorDetail('Connecting to the voice tutor...')
-    const voiceAudioContext = new AudioContext()
+    const voiceAudioContext = readerAudio.current || new AudioContext()
+    readerAudio.current = null
     void voiceAudioContext.resume()
     try {
       const [configResponse, { HybridTutor }] = await Promise.all([
@@ -919,12 +1018,20 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
         getWhiteboardContext: () => editorRef.current && currentPaper ? getWhiteboardContext(editorRef.current, currentPaper.id, checkpointIndexRef.current) : 'No canvas is ready.',
         getTeachingState: beatId => editorRef.current && currentPaper ? getTeachingExecutionState(editorRef.current, currentPaper.id, beatId) : { beatId, actions: [] },
         onStatus: (nextStatus, detail) => {
+          tutorStatusRef.current = nextStatus
           setTutorStatus(nextStatus)
           if (detail !== undefined) setTutorDetail(detail)
         },
         onTranscript: lines => {
+          if (lessonGenRef.current !== sessionGen || currentPaperRef.current?.id !== sessionPaperId) return
           transcriptRef.current = lines
           setTranscript(lines)
+          const latestPlan = planRef.current
+          const targetPaper = currentPaperRef.current
+          if (latestPlan && targetPaper) {
+            void persistLessonState(latestPlan, checkpointIndexRef.current, false, targetPaper, lines)
+              .catch(reason => setTutorDetail(`Conversation could not be saved: ${errorMessage(reason)}`))
+          }
           // Each new learner utterance is read for confusion or wanting more (cheap rules, no extra model call).
           const latest = [...lines].reverse().find(line => line.role === 'You')?.text || ''
           if (latest && latest !== lastLearnerLineRef.current) { lastLearnerLineRef.current = latest; applyLanguageSignalRef.current(readLearnerSignal(latest)) }
@@ -935,7 +1042,8 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
       tutorRef.current = tutor
       tutor.setLanguageGuide(languageGuide(languageLevelRef.current))
       const index = checkpointIndexRef.current
-      await tutor.connect(currentPaper.title, buildCheckpointBrief(activePlan, index, knowledgeGraph, learnerEvidence, currentPaper.pageCount))
+      await tutor.connect(currentPaper.title, buildCheckpointBrief(activePlan, index, knowledgeGraph, learnerEvidence, currentPaper.pageCount), savedTranscript)
+      return { tutor, error: null }
     } catch (reason) {
       void voiceAudioContext.close()
       const message = errorMessage(reason)
@@ -943,8 +1051,9 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
       tutorRef.current = null
       setTutorStatus('error')
       setTutorDetail(microphoneErrorMessage(reason) || message)
+      return { tutor: null, error: microphoneErrorMessage(reason) || message }
     }
-  }, [currentPaper, drawDiagram, knowledgeGraph, learnerEvidence, moveCheckpoint, presentTeachingBeat, readSourcePage, restartConcept, showOutsideImage, showSourcePage, updateDiagnosticChat, clearLessonBoard])
+  }, [currentPaper, drawDiagram, knowledgeGraph, learnerEvidence, moveCheckpoint, presentTeachingBeat, readSourcePage, restartConcept, showOutsideImage, showSourcePage, updateDiagnosticChat, clearLessonBoard, persistLessonState])
 
   const pauseTutor = useCallback(() => {
     drawAbortRef.current?.abort(); diagramAbortRef.current?.abort()
@@ -991,26 +1100,29 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
     lastLearnerLineRef.current = question
     applyLanguageSignalRef.current(readLearnerSignal(question))
     const paper = currentPaper
-    const activePlan = planRef.current
-    const checkpoint = activePlan?.sessions[checkpointIndexRef.current]
-    if (!paper || !checkpoint) throw new Error('Build a lesson plan before asking the tutor.')
+    if (!paper) throw new Error('Open a source before asking a question.')
+    const sessionGen = lessonGenRef.current
+    const activePlan = planRef.current || readingPlan(paper.title)
+    if (!planRef.current) { planRef.current = activePlan; setPlan(activePlan); checkpointIndexRef.current = 0; setCheckpointIndex(0) }
+    const base = activePlan.sessions[checkpointIndexRef.current]
+    const checkpoint = { ...base, sourcePages: base.sourcePages }
     if (tutorRef.current && ['listening', 'speaking', 'drawing'].includes(tutorStatus)) {
       tutorRef.current.ask(question)
       return
     }
     const editor = editorRef.current
     const selection = selectionContext || (editor ? getSelectionContext(editor) : null)
+    checkpoint.sourcePages = questionPages(paper.text, question + ' ' + (selection?.shapes.map(shape => shape.text).join(' ') || ''), paper.pageCount)
     const markedImage = selectionImage || (selection && editor ? await getSelectionImage(editor).catch(() => undefined) : undefined)
-    if (!selection && !transcriptRef.current.some(line => line.role === 'Tutor')) clearLessonBoard()
     const result = await readApiJson<{ answer: string; canvasWidget?: WidgetData | null }>(fetch('/api/teach/ask', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         title: paper.title, question, checkpoint,
-        paperEvidence: readPaperEvidence(paper.text, checkpoint.sourcePages, paper.pageCount),
+        paperEvidence: readPaperEvidence(paper.text, checkpoint.sourcePages, paper.pageCount, question + ' ' + checkpoint.pageFocus),
         selection, selectionImage: markedImage, history: transcriptRef.current.slice(-6),
       }),
     }), 'The learning service')
-    if (currentId !== paper.id) return
+    if (pageContext.current.currentId !== paper.id || pageContext.current.view !== 'lesson' || lessonGenRef.current !== sessionGen) return
     if (typeof result.answer !== 'string' || !result.answer.trim()) throw new Error('The tutor returned no answer.')
     let tutorReply = result.answer.trim()
     if (result.canvasWidget) {
@@ -1034,17 +1146,66 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
     const lines = [...transcriptRef.current, { role: 'You' as const, text: question }, { role: 'Tutor' as const, text: tutorReply }].slice(-8)
     transcriptRef.current = lines
     setTranscript(lines)
+    void persistLessonState(planRef.current || activePlan, checkpointIndexRef.current, false, currentPaperRef.current || paper, lines)
+      .catch(reason => setTutorDetail(`Conversation could not be saved: ${errorMessage(reason)}`))
     if (!result.canvasWidget && /\b(?:draw|diagram|visual(?:ize|ise|ization)?|sketch|illustrate)\b/i.test(question)) {
       void drawDiagram(0, `Illustrate this explanation: ${question}\n${result.answer}`).catch(() => undefined)
     }
-  }, [currentPaper, currentId, tutorStatus, presentTeachingBeat, drawDiagram, clearLessonBoard])
+  }, [currentPaper, currentId, tutorStatus, presentTeachingBeat, drawDiagram, clearLessonBoard, persistLessonState])
 
-  const storeTeachingPlan = useCallback(async (paper: ImportedPaper, nextPlan: TeachingPlan) => {
+  useEffect(() => {
+    if (view !== 'lesson' || !whiteboardReady || !readerMoment || currentPaper?.id !== readerMoment.sourceId) return
+    if (processingMoment.current === readerMoment) return
+    processingMoment.current = readerMoment
+    const moment = readerMoment
+    setReaderMoment(null)
+    const version = navigationVersion.current
+    void (async () => {
+      const editor = editorRef.current
+      if (!editor) return
+      if (!planRef.current) {
+        const nextPlan = readingPlan(currentPaper.title)
+        nextPlan.sessions[0].sourcePages = [moment.page]
+        planRef.current = nextPlan; setPlan(nextPlan); checkpointIndexRef.current = 0; setCheckpointIndex(0)
+      }
+      let result: { imageUrl?: string; message: string }
+      if (moment.snapshot) {
+        const controller = new AbortController()
+        drawAbortRef.current = controller
+        result = await placeSourceImage(editor, moment.snapshot, currentPaper.id, `${currentPaper.title} at ${Math.floor(moment.seconds || 0)} seconds`, checkpointIndexRef.current, controller.signal, `reader-${Math.floor(moment.seconds || 0)}`)
+      } else result = await showSourcePage(moment.page)
+      if (editorRef.current !== editor || navigationVersion.current !== version) return
+      if (!result.imageUrl) {
+        const id = createShapeId(`reading-${currentPaper.id}-${moment.page}`)
+        if (!editor.getShape(id)) editor.createShape({ id, type: 'text', x: 0, y: 160, meta: { owner: 'source', paperId: currentPaper.id, pageNumber: moment.page, checkpointId: String(checkpointIndexRef.current) }, props: { richText: toRichText(readPaperPage(currentPaper.text, moment.page, currentPaper.pageCount)), font: 'sans', size: 'l', w: Math.min(620, Math.max(280, editor.getViewportScreenBounds().w * 0.85)), autoSize: false } })
+        editor.select(id)
+        const bounds = editor.getShapePageBounds(id)
+        if (bounds) editor.zoomToBounds(bounds, { targetZoom: 0.8 })
+      }
+      setTutorDetail('Your source is on the whiteboard. Looking at this part together...')
+      const selectionImage = await getSelectionImage(editor).catch(() => undefined)
+      if (navigationVersion.current !== version) return
+      let tutor = tutorRef.current
+      if (tutor?.connected) {
+        const activePlan = planRef.current!
+        tutor.resume(buildCheckpointBrief(activePlan, checkpointIndexRef.current, knowledgeGraph, learnerEvidence, currentPaper.pageCount))
+      } else {
+        const connection = await startTutor()
+        if (!connection?.tutor?.connected) throw new Error(connection?.error || 'Could not connect the voice tutor.')
+        tutor = connection.tutor
+      }
+      if (navigationVersion.current !== version) { tutor.pause(); return }
+      tutor.ask(explanationQuestion(currentPaper.title, moment.page, moment.quote, moment.seconds, moment.question) + ` Use page ${moment.page} as the source segment.`, { imageUrl: selectionImage, explainOnBoard: true })
+      editor.selectNone()
+    })().catch(reason => { if (navigationVersion.current === version) { setHandoffError(errorMessage(reason)); setTutorStatus('error'); setTutorDetail(errorMessage(reason)) } })
+  }, [view, whiteboardReady, readerMoment, currentPaper, currentId, showSourcePage, startTutor, knowledgeGraph, learnerEvidence])
+
+  const storeTeachingPlan = useCallback(async (paper: ImportedPaper, nextPlan: TeachingPlan, pendingJob: { jobId: string; paperId: string } | null = null) => {
     if (currentId !== paper.id) return
     completionCelebratedRef.current = false
     setLessonComplete(false)
     const { paper: updatedPaper, graph } = await saveLearningPlan(
-      paper, nextPlan, graph => recordPlanKnowledge(graph, nextPlan, paper.id, paper.title, paper.sourceSegments), true, 0, [paper.id, ...selectedSourceIds.filter(id => id !== paper.id)],
+      paper, nextPlan, graph => recordPlanKnowledge(graph, nextPlan, paper.id, paper.title, paper.sourceSegments), true, 0, [paper.id, ...selectedSourceIds.filter(id => id !== paper.id)], pendingJob, omittedSourcesRef.current,
     )
     if (currentId !== paper.id) return
     setPapers(items => items.map(item => item.id === updatedPaper.id ? updatedPaper : item))
@@ -1054,20 +1215,31 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
     checkpointIndexRef.current = 0
     setPlan(nextPlan)
     setCheckpointIndex(0)
+    transcriptRef.current = []
     setTranscript([])
     setTutorStatus('idle')
-    setTutorDetail('Plan ready. Start the voice lesson when you are ready to use the microphone.')
+    setTutorDetail('Read at your own pace. Ask about a passage, or connect voice when you want to talk.')
     setStatus(`Teaching plan ready for "${paper.title}"`)
   }, [currentId, selectedSourceIds])
 
   const generateTeachingPlan = useCallback(async (goal?: string) => {
     if (!currentPaper) return
     const paper = currentPaper
+    const omittedExtras = (currentMaterial?.combined.omittedSources || []).filter(item => item.id !== paper.id && item.reason === 'omitted')
+    if (omittedExtras.length) {
+      const names = omittedExtras.map(item => `"${item.title}"`).join(', ')
+      const msg = `Cannot build a combined lesson: ${names} exceeded the 300-segment / 1.5M character limit and was excluded. Deselect extra sources or split large files.`
+      setError(msg)
+      setStatus(msg)
+      setTutorDetail(msg)
+      return
+    }
+    const truncatedNotice = (currentMaterial?.combined.omittedSources || []).some(item => item.reason === 'truncated')
+    const sessionGen = lessonGenRef.current
     setPlanBusy(true)
     setError('')
-    setStatus('The teaching agent is planning your lesson...')
-    // The diagnostic conversation runs while checkpoint 1 is planned, so it costs the learner no extra waiting.
-    openDiagnostic(paper)
+    setStatus(truncatedNotice ? 'Some extra segments were trimmed to fit the 300-segment limit; planning lesson...' : 'The teaching agent is planning your lesson...')
+
     try {
       const learningGoal = paper.sourceKind === 'topic'
         ? `Understand what ${paper.title} is and how it works: its core ideas and mechanics, without tangents.`
@@ -1080,10 +1252,10 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
         const fast = await requestFastPlan({
           paperTitle: paper.title, sourceKind: paper.sourceKind, pageCount: paper.pageCount, text: paper.text, learningGoal,
           projectId: activeProjectIdRef.current, knowledge: learnerKnowledge.slice(0, 100), evidence: learnerEvidence.slice(-20), priorKnowledge,
-          languageLevel: languageLevelRef.current,
+          languageLevel: languageLevelRef.current, force: Boolean(goal),
         })
         nextPlan = fast.plan
-        jobId = fast.jobId
+        jobId = fast.jobId || ''
       } catch {
         nextPlan = await requestAdaptivePlan({
           paperTitle: paper.title, sourceKind: paper.sourceKind, pageCount: paper.pageCount, text: paper.text,
@@ -1091,9 +1263,9 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
           knowledge: learnerKnowledge.slice(0, 100), evidence: learnerEvidence.slice(-20), priorKnowledge,
         })
       }
-      if (currentId !== paper.id) return
+      if (currentId !== paper.id || lessonGenRef.current !== sessionGen) return
       awaitingNextRef.current = false
-      await storeTeachingPlan(paper, nextPlan)
+      await storeTeachingPlan(paper, nextPlan, jobId ? { jobId, paperId: paper.id } : null)
       trackCourseJob(jobId ? { jobId, paperId: paper.id, status: 'running' } : null)
       // A diagnostic that finished before the job existed hands its findings over now.
       const finished = diagnosticResultRef.current
@@ -1103,7 +1275,7 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
         setTutorDetail('Checkpoint 1 is ready. The rest of the course is being planned in the background; start whenever you like.')
       }
     } catch (reason) {
-      if (currentId !== paper.id) return
+      if (currentId !== paper.id || lessonGenRef.current !== sessionGen) return
       const message = errorMessage(reason)
       setError(message)
       setStatus(message)
@@ -1112,7 +1284,7 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
     } finally {
       setPlanBusy(false)
     }
-  }, [currentPaper, currentId, knowledgeGraph, learnerKnowledge, learnerEvidence, storeTeachingPlan, trackCourseJob, openDiagnostic, shareDiagnostic])
+  }, [currentPaper, currentMaterial, currentId, selectedSourceIds, knowledgeGraph, learnerKnowledge, learnerEvidence, storeTeachingPlan, trackCourseJob, shareDiagnostic])
 
   // Compare and deep-dive lessons start planning on their own once the combined sources are in place.
   useEffect(() => {
@@ -1153,19 +1325,23 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
   const synthesisRequested = useRef(new Set<string>())
   useEffect(() => {
     if (!activeProject || contentSources.length < 2 || !contentSources.every(paper => isCurrentSummary(activeProject.summaries[paper.id]))) return
-    const key = projectSynthesisKey(contentProject!)
+    const key = projectSynthesisKey(contentProject!, papers)
     const requestKey = `${activeProject.id}:${key}`
     if (activeProject.synthesisFor === key || synthesisRequested.current.has(requestKey)) return
     synthesisRequested.current.add(requestKey)
     synthesizeProject(contentProject!, contentSources)
       .then(synthesis => updateProjects(list => list.map(project => {
         if (project.id !== activeProject.id) return project
-        // The request covered content sources only, so compare against the same view of the project.
-        // Comparing the full list (with process guides) never matched and silently dropped every connection.
-        const contentOnly = { ...project, sourceIds: project.sourceIds.filter(id => papers.find(paper => paper.id === id)?.documentRole !== 'process') }
-        return projectSynthesisKey(contentOnly) === key ? { ...project, synthesis, synthesisFor: key } : project
+        // Recompute against current papers so a flip to process doesn't let an older synthesis overwrite a newer one.
+        return projectSynthesisKey(project, papersRef.current) === key ? { ...project, synthesis, synthesisFor: key } : project
       })))
-      .catch(reason => { synthesisRequested.current.delete(requestKey); setAnalysisError({ projectId: activeProject.id, message: errorMessage(reason) }) })
+      .catch(reason => {
+        const latest = projectsRef.current.find(p => p.id === activeProject.id)
+        if (latest && projectSynthesisKey(latest, papersRef.current) === key) {
+          setAnalysisError({ projectId: activeProject.id, message: errorMessage(reason) })
+        }
+      })
+      .finally(() => synthesisRequested.current.delete(requestKey))
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeProject, papers, analysisRetry])
 
@@ -1175,7 +1351,7 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
     const index = checkpointIndexRef.current
     const nextIndex = Math.min(advance ? index + 1 : index, nextPlan.sessions.length - 1)
     const { paper: updated, graph } = await saveLearningPlan(
-      paper, nextPlan, graph => recordPlanKnowledge(graph, nextPlan, paper.id, paper.title, paper.sourceSegments), false, nextIndex, [paper.id, ...selectedSourceIds.filter(id => id !== paper.id)],
+      paper, nextPlan, graph => recordPlanKnowledge(graph, nextPlan, paper.id, paper.title, paper.sourceSegments), false, nextIndex, [paper.id, ...selectedSourceIds.filter(id => id !== paper.id)], null,
     )
     if (currentId !== paper.id) return
     knowledgeGraphRef.current = graph
@@ -1229,6 +1405,7 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
       awaitingNextRef.current = false
       setStatus('The rest of your course is ready.')
     } catch (reason) {
+      await updatePaperLessonFields(paper.id, cur => cur ? { ...cur, pendingJob: null } : cur).catch(() => undefined)
       setStatus(`The rest of the course could not be planned: ${errorMessage(reason)}`)
     }
   }, [currentPaper, applyExtendedPlan])
@@ -1246,12 +1423,26 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
         const job = await readCourseJob(courseJob.jobId)
         if (stopped) return
         if (job.status === 'done') {
-          if (await applyBackgroundPlan(courseJob)) { finish('done'); return }
+          try {
+            if (await applyBackgroundPlan(courseJob)) { finish('done'); return }
+          } catch (mergeError) {
+            const statusCode = (mergeError as { status?: number })?.status
+            const msg = errorMessage(mergeError)
+            if (statusCode === 400 || statusCode === 422 || statusCode === 404 || /outside this|invalid|could not be merged|page count|completed checkpoint|400|422/i.test(msg)) {
+              await planRestInForeground(courseJob.paperId)
+              finish('failed')
+              return
+            }
+          }
         } else if (job.status === 'failed') {
-          finish('failed'); await planRestInForeground(courseJob.paperId); return
+          await planRestInForeground(courseJob.paperId); finish('failed'); return
+        } else {
+          const message = formatCourseJobStage(job.stage, job.detail)
+          setStatus(message)
+          if (tutorStatusRef.current === 'idle') setTutorDetail(message)
         }
       } catch (reason) {
-        if (/not found/i.test(errorMessage(reason))) { finish('failed'); await planRestInForeground(courseJob.paperId); return }
+        if (/not found/i.test(errorMessage(reason))) { await planRestInForeground(courseJob.paperId); finish('failed'); return }
       }
       if (!stopped) timer = window.setTimeout(tick, 4000)
     }
@@ -1275,7 +1466,7 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
 
 
   return (
-    <main className="app-shell">
+    <main className="app-shell" data-view={view}>
       <header className="topbar">
         <nav className="crumbs" aria-label="Location">
           <button className="brand" onClick={() => navigate('projects', null)} aria-current={view === 'projects' ? 'page' : undefined}><Wordmark size={26} /></button>
@@ -1285,22 +1476,24 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
         </nav>
         {view === 'board' && <button className="deep-learn-top" onClick={openDeep} disabled={!contentSources.length} title={contentSources.length ? `Learn all ${contentSources.length} content ${contentSources.length === 1 ? 'source' : 'sources'} in this project, start to finish` : 'Add a content source to learn this project'}>Deep learn project</button>}
         <div className="top-actions">
-          {view === 'board' && <Button size="sm" variant="outline" onClick={() => navigate('overview')}>Sources</Button>}
+          {view === 'board' && <button className="board-role-tag add-sources-badge" onClick={() => navigate('overview')}>ADD SOURCES</button>}
           {view === 'overview' && <Button size="sm" variant="outline" onClick={() => navigate('board')}>Board</Button>}
+          {view === 'lesson' && currentPaper && <Button size="sm" variant="outline" onClick={() => { tutorRef.current?.pause(); drawAbortRef.current?.abort(); setWhiteboardReady(false); navigate('reader') }}>Back to reading</Button>}
+          {view === 'lesson' && activeProject && <Button size="sm" variant="outline" onClick={() => navigate('overview')}>Sources</Button>}
           <Button size="sm" variant="outline" title={`Signed in as ${user.email}`} onClick={() => setAccountOpen(true)}>Account</Button>
         </div>
       </header>
 
       <div className="workspace">
         <section className="canvas-column">
-          {view === 'projects' ? <ProjectsPage
+          {view === 'projects' ? <div className="bookcase-home"><Bookcase sources={papers.filter(paper => paper.documentRole !== 'process')} onOpen={openLesson} onAdd={openAdd} /><details className="bookcase-collections"><summary>Collections and project boards</summary><ProjectsPage
             projects={projects}
             papers={papers}
             loading={!projectsLoaded || !libraryReady}
-            onOpen={id => navigate('board', id)}
+            onOpen={id => navigate('overview', id)}
             onCreate={(name, description) => { const p = newProject(name, description); updateProjects(list => [p, ...list]); navigate('board', p.id) }}
             onDelete={project => { if (confirm(`Delete the project "${project.name}"? Its sources stay in your library.`)) updateProjects(list => list.filter(p => p.id !== project.id)) }}
-          /> : view === 'overview' && activeProject ? <ProjectOverview
+          /></details></div> : view === 'overview' && activeProject ? <ProjectOverview
             project={activeProject}
             sources={projectSources}
             library={papers}
@@ -1322,15 +1515,87 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
             onOpen={openLesson} onCompare={openCompare} onAdd={openAdd}
             onChangeRole={changeDocumentRole}
           />)
-          : view !== 'lesson' ? <ProjectsPage projects={projects} papers={papers} loading={!projectsLoaded || !libraryReady} onOpen={id => navigate('board', id)} onCreate={(name, description) => { const p = newProject(name, description); updateProjects(list => [p, ...list]); navigate('board', p.id) }} onDelete={project => { if (confirm(`Delete the project "${project.name}"? Its sources stay in your library.`)) updateProjects(list => list.filter(p => p.id !== project.id)) }} /> : <>
+          : view === 'reader' && papers.find(paper => paper.id === currentId) ? <SourceReader key={currentId} source={papers.find(paper => paper.id === currentId)!} onPrepareExplain={() => {
+            if (!tutorRef.current?.connected) { void readerAudio.current?.close(); readerAudio.current = new AudioContext(); void readerAudio.current.resume() }
+          }} onBack={() => navigate(activeProject ? 'overview' : 'projects')} onExplain={moment => {
+            const corpusChanged = selectedSourceIds.length > 0 || moment.sourceId !== currentId
+            if (corpusChanged) {
+              tutorRef.current?.close()
+              tutorRef.current = null
+              lessonGenRef.current += 1
+              planRef.current = null
+              setPlan(null)
+              transcriptRef.current = []
+              setTranscript([])
+              lastLearnerLineRef.current = ''
+              trackCourseJob(null)
+              awaitingNextRef.current = false
+              if (selectedSourceIds.length > 0) {
+                void updatePaperLessonFields(moment.sourceId, () => undefined)
+                  .then(updated => setPapers(list => list.map(p => p.id === updated.id ? updated : p)))
+                  .catch(() => undefined)
+              }
+            } else {
+              tutorRef.current?.pause()
+            }
+            setWhiteboardReady(false)
+            setSelectedSourceIds([])
+            setHandoffError('')
+            setTutorStatus('connecting')
+            setTutorDetail('Bringing this part to the whiteboard...')
+            setReaderMoment(moment)
+            navigate('lesson', activeProjectId, moment.sourceId)
+          }} />
+          : view !== 'lesson' ? <ProjectsPage projects={projects} papers={papers} loading={!projectsLoaded || !libraryReady} onOpen={id => navigate('overview', id)} onCreate={(name, description) => { const p = newProject(name, description); updateProjects(list => [p, ...list]); navigate('board', p.id) }} onDelete={project => { if (confirm(`Delete the project "${project.name}"? Its sources stay in your library.`)) updateProjects(list => list.filter(p => p.id !== project.id)) }} /> : <>
           <div className={`canvas-area ${dragging ? 'canvas-dragging' : ''}`} onDragEnter={event => { event.preventDefault(); setDragging(true) }} onDragOver={event => event.preventDefault()} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false) }} onDrop={onCanvasDrop}>
+
             {libraryReady && <PersistentTldraw key={currentPaper?.id || 'blank'} components={paperCanvasComponents} shapeUtils={lessonShapeUtils} canvasKey={currentPaper ? paperCanvasPersistenceKey(currentPaper.id) : 'margin-paper-v2-empty'} onMount={editor => {
               selectionCleanupRef.current?.()
               editorRef.current = editor
+              tutorDiagramBoundsRef.current = null
+              setShowReturnToTutor(false)
               if (currentPaper) initializePaperCanvas(editor, currentPaper)
-              return editor.store.listen(() => {
+              setWhiteboardReady(true)
+              const canvas = editor.getContainer().querySelector('.tl-canvas')
+              const onPointerDown = () => {
+                if (!['speaking', 'drawing', 'listening'].includes(tutorStatusRef.current) || boardGestureRef.current) return
+                const tutor = tutorRef.current
+                if (!tutor) return
+                const interruptedWhileTalking = ['speaking', 'drawing'].includes(tutorStatusRef.current)
+                boardGestureRef.current = { editor, tutor, beforeShapeIds: new Set(editor.getCurrentPageShapes().map(shape => shape.id)), interruptedWhileTalking }
+                if (interruptedWhileTalking) tutor.interruptForBoardInteraction()
+              }
+              const onPointerUp = () => {
+                const gesture = boardGestureRef.current
+                if (!gesture || gesture.editor !== editor) return
+                boardGestureRef.current = null
+                window.setTimeout(() => {
+                  if (editorRef.current !== editor || tutorRef.current !== gesture.tutor) return
+                  const learnerAddedMark = editor.getCurrentPageShapes().some(shape => !gesture.beforeShapeIds.has(shape.id) && !shape.meta?.owner && ['draw', 'arrow', 'highlight'].includes(shape.type))
+                  if (learnerAddedMark) gesture.tutor.askAboutSelection()
+                  else if (gesture.interruptedWhileTalking) setTutorDetail('Take your time reading. Ask when you are ready.')
+                  else if (editor.getSelectedShapeIds().length) gesture.tutor.askAboutSelection()
+                }, 0)
+              }
+              canvas?.addEventListener('pointerdown', onPointerDown, true)
+              window.addEventListener('pointerup', onPointerUp)
+              window.addEventListener('pointercancel', onPointerUp)
+              const stopSessionListener = editor.store.listen(() => {
                 if (agentCursorPointRef.current) positionAgentCursor(agentCursorPointRef.current)
+                const bounds = tutorDiagramBoundsRef.current
+                if (bounds) {
+                  const view = editor.getViewportPageBounds()
+                  const visible = view.x <= bounds.x && view.y <= bounds.y && view.x + view.w >= bounds.x + bounds.w && view.y + view.h >= bounds.y + bounds.h
+                  setShowReturnToTutor(!visible)
+                }
               }, { scope: 'session' })
+              return () => {
+                stopSessionListener()
+                canvas?.removeEventListener('pointerdown', onPointerDown, true)
+                window.removeEventListener('pointerup', onPointerUp)
+                window.removeEventListener('pointercancel', onPointerUp)
+                if (boardGestureRef.current?.editor === editor) boardGestureRef.current = null
+              }
             }} autoFocus />}
             <div ref={agentCursorRef} className="agent-cursor" aria-hidden="true" hidden>
               <svg viewBox="0 0 20 24" focusable="false"><path d="M2 1v19l5-5 4 8 3-1.5-4-8H17L2 1z" /></svg>
@@ -1345,10 +1610,12 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
             />}
             {!planBusy && tutorStatus === 'connecting' && <PaperLoader compact label="Getting ready…" />}
             {currentPaper && <LessonDock
+              notice={handoffError && <div className="reader-handoff-error" role="alert"><p>{handoffError}</p><Button size="sm" onClick={() => { const moment = processingMoment.current; if (moment) { processingMoment.current = null; setHandoffError(''); setReaderMoment(moment) } }}>Try explanation again</Button></div>}
               plan={plan} planBusy={planBusy} checkpointIndex={checkpointIndex} status={tutorStatus} detail={tutorDetail || error}
-              micMuted={tutorMicMuted} transcript={transcript}
+              micMuted={tutorMicMuted} transcript={transcript} videoSegments={videoSegments} showReturnToTutor={showReturnToTutor} onReturnToTutor={returnToTutor}
               onBuild={() => void generateTeachingPlan()} onAsk={question => askTutor(question)} onStart={() => void startTutor()} onPause={pauseTutor} onResume={resumeTutor} onStop={stopTutor}
               onSelectCheckpoint={selectCheckpoint} onTalkStart={startTutorPushToTalk} onTalkEnd={endTutorPushToTalk}
+              onShowVideoSegment={async pageNumber => { const result = await showSourcePage(pageNumber); setTutorDetail(result.message) }}
             />}
             {lessonComplete && <div className="lesson-completion" role="status" aria-live="polite">
               <Confetti width={windowSize.width} height={windowSize.height} numberOfPieces={220} recycle={false} colors={['#f8dc4c', '#2c4f9e', '#f8f5ee', '#e7a04c', '#78a66a']} />

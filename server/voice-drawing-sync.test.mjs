@@ -10,9 +10,26 @@ compiled = compiled
   .replace(/from ["']\.\/lessonAgent["']/, `from ${JSON.stringify(stub('export const formatCheckpointBrief = () => ""; export const readTeachingBeat = value => value'))}`)
   .replace(/from ["']\.\/voice-turn\.mjs["']/, `from ${JSON.stringify(stub('export const canContinueAfterUnrecognizedInterruption = () => false; export const shouldInterruptOnSpeechStart = () => false'))}`)
   .replace(/from ["']\.\/storage["']/, `from ${JSON.stringify(stub('export const checkApiResponse = () => undefined'))}`)
+compiled = compiled.replace(/from ["']\.\/voiceSocket["']/, `from ${JSON.stringify(stub('export const openVoiceSocket = () => undefined'))}`)
 const { HybridTutor } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
+test('reader explanations send the source image and request spoken board actions', () => {
+  const tutor = new HybridTutor({ onTranscript: () => undefined, onStatus: () => undefined })
+  tutor.closed = false
+  tutor.respond = async () => undefined
+  tutor.ask('Explain the selected passage.', { imageUrl: 'data:image/png;base64,AAAA', explainOnBoard: true })
+  assert.equal(tutor.explainOnBoard, true)
+  assert.equal(tutor.selectionPending, false)
+  const content = tutor.input.at(-1).content
+  assert.match(content[0].text, /speech and meaningful board actions/)
+  assert.equal(content[1].image_url, 'data:image/png;base64,AAAA')
+  tutor.ask('A normal follow-up')
+  assert.equal(tutor.explainOnBoard, false)
+})
+
 test('whiteboard ink begins with speech playback, not while TTS is still loading', async () => {
+  const savedWindow = globalThis.window
+  globalThis.window = globalThis
   const events = []
   const tutor = new HybridTutor({
     presentTeachingBeat: async () => { events.push('draw'); return { actions: [{ state: 'complete' }] } },
@@ -25,35 +42,48 @@ test('whiteboard ink begins with speech playback, not while TTS is still loading
     onStart()
     return true
   }
-  await tutor.queueTeachingBeat({ beatId: 'first', speech: 'Hello.', context: 'Writing', pauseMs: 0, actions: [] }, 0)
+  await tutor.queueTeachingBeat({ beatId: 'first', speech: 'Hello.', context: 'Writing', pauseMs: 0, actions: [{ _type: 'stroke', id: 'mark' }] }, 0)
   assert.deepEqual(events, [])
   await tutor.speechQueue
+  globalThis.window = savedWindow
   assert.deepEqual(events, ['audio', 'draw'])
 })
 
-test('each explanation turn starts one detailed diagram without waiting for it', async () => {
+test('an answer stops automatic continuation even if the model asks to keep teaching', async () => {
   const requests = []
-  const tutor = new HybridTutor({
-    drawDiagram: (_index, request) => { requests.push(request); return new Promise(() => undefined) },
-    onStatus: () => undefined, onTranscript: () => undefined,
-  })
+  const tutor = new HybridTutor({ drawDiagram: (...args) => { requests.push(args); return Promise.resolve('Drawn') }, onStatus: () => undefined, onTranscript: () => undefined })
   tutor.closed = false
   tutor.queueTeachingBeat = async () => undefined
-  const beat = { beatId: 'idea', context: 'Explaining an idea', speech: 'Here is the idea.', pauseMs: 0, waitForLearner: true, actions: [] }
-  await tutor.executeTool('present_teaching_beat', JSON.stringify(beat))
-  await tutor.executeTool('present_teaching_beat', JSON.stringify({ ...beat, beatId: 'more' }))
-  assert.deepEqual(requests, [''])
+  const result = await tutor.executeTool('present_teaching_beat', JSON.stringify({ beatId: 'answer', speech: 'This sentence describes how energy is conserved.', context: 'Answer', pauseMs: 0, waitForLearner: false, actions: [] }))
+  assert.equal(result.continueAutomatically, false)
+  assert.deepEqual(requests, [], 'answers do not create unsolicited diagrams')
+  await tutor.executeTool('draw_lesson_diagram', JSON.stringify({ diagramIndex: 0, request: 'Explain this mechanism' }))
+  assert.equal(requests.length, 1, 'requested diagrams remain available')
+})
 
-  tutor.turnId += 1
-  tutor.visualRequest = 'Why does this happen?'
-  await tutor.executeTool('present_teaching_beat', JSON.stringify({ ...beat, beatId: 'answer' }))
-  await tutor.executeTool('draw_lesson_diagram', JSON.stringify({ diagramIndex: 0, request: 'duplicate' }))
-  assert.deepEqual(requests, ['', 'Why does this happen?'])
+test('resume, section selection and board activity wait for a question', () => {
+  const statuses = []
+  const tutor = new HybridTutor({ onStatus: (...args) => statuses.push(args) })
+  tutor.closed = false
+  tutor.paused = true
+  tutor.vad = { start: () => Promise.resolve() }
+  tutor.micMuted = true
+  tutor.respond = () => assert.fail('Reading must not start an unsolicited answer')
+  const brief = { checkpoint: { title: 'A passage' }, checkpointIndex: 0 }
+  tutor.resume(brief)
+  tutor.continueFromCheckpointBrief(brief)
+  tutor.offerBoardHelp()
+  assert.ok(statuses.length >= 3)
+  assert.ok(statuses.every(([status]) => status === 'listening'))
+})
 
+test('spoken questions do not instruct the tutor to resume a lecture', () => {
+  const tutor = new HybridTutor({ onTranscript: () => undefined })
+  tutor.closed = false
   tutor.respond = async () => undefined
-  tutor.acceptTranscript('Could you explain the next part?', tutor.turnId)
-  await tutor.executeTool('present_teaching_beat', JSON.stringify({ ...beat, beatId: 'next_answer' }))
-  assert.deepEqual(requests, ['', 'Why does this happen?', 'Could you explain the next part?'])
+  tutor.acceptTranscript('Why is this term squared?', tutor.turnId)
+  assert.match(tutor.input.at(-1).content, /Explain only what I asked about/)
+  assert.doesNotMatch(tutor.input.at(-1).content, /resume the current lesson/)
 })
 
 test('a learner question sends the marked canvas crop to the voice tutor', async () => {
@@ -81,5 +111,38 @@ test('a learner question sends the marked canvas crop to the voice tutor', async
     assert.equal(reference.content.find(part => part.type === 'input_image').image_url, 'data:image/png;base64,AAAA')
   } finally {
     globalThis.fetch = originalFetch
+  }
+})
+
+test('a beat drawing failure keeps error status instead of reverting to listening', async () => {
+  const savedWindow = globalThis.window
+  globalThis.window = globalThis
+  const originalFetch = globalThis.fetch
+  const statuses = []
+  const callPayload = JSON.stringify({ beatId: 'b1', speech: 'Look at the tea.', context: 'Explain', pauseMs: 0, waitForLearner: true, actions: [{ _type: 'stroke', id: 's1' }] })
+  globalThis.fetch = async () => new Response(
+    `data: ${JSON.stringify({ type: 'tool', call: { type: 'function_call', id: 'fc1', call_id: 'c1', name: 'present_teaching_beat', arguments: callPayload } })}\n\n` +
+    `data: ${JSON.stringify({ type: 'output', output: [] })}\n\n`,
+    { headers: { 'content-type': 'text/event-stream' } },
+  )
+  try {
+    const tutor = new HybridTutor({
+      presentTeachingBeat: async () => { throw new Error('PenGPT boom') },
+      getWhiteboardContext: () => '{}',
+      onStatus: (status, detail) => statuses.push([status, detail]),
+      onTranscript: () => undefined,
+    })
+    tutor.closed = false
+    tutor.title = 'Heat'
+    tutor.brief = { checkpoint: { title: 'Conduction' } }
+    tutor.input = [{ type: 'message', role: 'user', content: 'Explain' }]
+    tutor.speak = async (_text, _turn, onStart) => { onStart(); return true }
+    await tutor.respond()
+    await tutor.speechQueue
+    await new Promise(resolve => setTimeout(resolve, 10))
+    assert.deepEqual(statuses.at(-1), ['error', 'PenGPT boom'])
+  } finally {
+    globalThis.fetch = originalFetch
+    globalThis.window = savedWindow
   }
 })

@@ -1,0 +1,9 @@
+PenGPT browser inference runtime and model weights
+Copyright Sam Greydanus, 2026
+https://github.com/greydanus/pengpt
+Licensed under Apache License 2.0; see LICENSE.
+
+runtime.mjs is extracted from web/index.html (Git blob
+70bc9924013fb87a1e7f1dededd58b9856ef8320), retrieved 2026-12-11.
+The demo UI is omitted; inference and worker protocol are unchanged.
+pengpt.npz is the upstream models-2026-11-16 release bundle.
