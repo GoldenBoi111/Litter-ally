@@ -25,29 +25,52 @@ export function ProjectOverview({ project, sources, library, pendingSummaries, o
   return (
     <div className="page overview-page">
       <header className="page-head">
-        <h1>{project.name}</h1>
-        {project.description && <p>{project.description}</p>}
-        <p className="review-progress" role="status">{reviewed.size} of {contentSources.length} content sources deeply reviewed</p>
+        <div className="page-head-copy">
+          <h1>{project.name}</h1>
+          {project.description && <p className="page-head-desc">{project.description}</p>}
+          <p className="review-progress" role="status">
+            <span className="num">{reviewed.size} / {contentSources.length}</span> content {contentSources.length === 1 ? 'source' : 'sources'} deeply reviewed
+          </p>
+        </div>
         <div className="row">
           <Button onClick={onBoard} disabled={!sources.length}>Open collection board</Button>
           <Button onClick={onDeep} disabled={!contentSources.length} variant="outline">Build a guided outline</Button>
-          <Button onClick={onAdd} variant="ghost">Add new material</Button>
           {others.length > 0 && <Button onClick={() => setPicking(v => !v)} variant="ghost">{picking ? 'Done' : 'Add from library'}</Button>}
         </div>
       </header>
 
       {picking && (
-        <section className="desk-card picker">
-          <h2>Add sources you already have</h2>
-          <ul>{others.map(p => <li key={p.id}><span className="kind">{(p.sourceKind || 'pdf').toUpperCase()}</span>{p.title}<Button size="sm" variant="outline" onClick={() => onAttach(p.id)}>Add</Button></li>)}</ul>
+        <section className="desk-card picker" aria-label="Attach existing library sources">
+          <h2>Attach existing sources</h2>
+          <ul>
+            {others.map(p => (
+              <li key={p.id}>
+                <span className="kind num">{p.sourceKind || 'pdf'}</span>
+                <span className="picker-title">{p.title}</span>
+                <Button size="sm" variant="outline" onClick={() => onAttach(p.id)}>Add</Button>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 
-      {!sources.length && <p className="empty">No sources yet. Add material to start this project.</p>}
+      {!sources.length && <p className="empty">No sources in this collection yet. Add material to start mapping ideas.</p>}
 
-      <Bookcase title="The bookshelf" sources={contentSources} onOpen={onLearn} onAdd={onAdd} />
-      {sources.length > 0 && <details className="bookcase-collections"><summary>Manage sources</summary><ul className="reader-source-list">{sources.map(source => <li key={source.id}><span>{source.title}</span><Button size="sm" variant="ghost" onClick={() => onDetach(source.id)}>Remove from collection</Button></li>)}</ul></details>}
+      <Bookcase title="Collection sources" sources={contentSources} onOpen={onLearn} onAdd={onAdd} />
 
+      {sources.length > 0 && (
+        <details className="bookcase-collections">
+          <summary>Manage attached sources</summary>
+          <ul className="reader-source-list">
+            {sources.map(source => (
+              <li key={source.id}>
+                <span>{source.title}</span>
+                <Button size="sm" variant="ghost" onClick={() => onDetach(source.id)}>Remove from collection</Button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   )
 }

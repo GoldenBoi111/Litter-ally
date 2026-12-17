@@ -1,5 +1,7 @@
 import { readApiJson, type ExtractedKnowledgeUpdate, type ImportedPaper, type LearningEvidence, type SourceSegment } from './storage'
 import type { TeachingPlan } from './lessonAgent'
+import type { WidgetData } from './lessonWidgets'
+import type { ReadingAskIntent, ReadingPractice, ReadingPrerequisite, TranscriptLine } from './readingMode'
 export type { LearningEvidence } from './storage'
 
 const MAX_COMBINED_PAGES = 300
@@ -300,6 +302,196 @@ export async function requestPracticeQuestion(input: {
   }), 'The learning service')
 }
 
+export type ReadingAskResult = {
+  answer: string
+  citedPages: number[]
+  needsDrawing: boolean
+  missingPrerequisite: ReadingPrerequisite | null
+  practice: ReadingPractice | null
+  canvasWidget?: WidgetData | null
+}
+
+export type AskReadingTutorInput = {
+  title: string
+  question: string
+  checkpoint: TeachingPlan['sessions'][number]
+  paperEvidence: Array<{ pageNumber: number; text: string }>
+  selection?: unknown
+  selectionImage?: string
+  history?: TranscriptLine[]
+  quote?: string
+  sourcePage?: number
+  intent?: ReadingAskIntent
+  practicePrompt?: string
+}
+
+export type AskReadingTutorOptions = {
+  signal?: AbortSignal
+  onStage?: (stage: string) => void
+  onDelta?: (partialAnswer: string) => void
+  stream?: boolean
+}
+
+const STARTER_PREFETCH_INTENTS = new Set<ReadingAskIntent>(['simple', 'prerequisites', 'example'])
+const MAX_STARTER_PREFETCH_ENTRIES = 24
+const starterPrefetchCache = new Map<string, Promise<ReadingAskResult>>()
+
+function starterCacheKey(input: AskReadingTutorInput): string | null {
+  if (!input.intent || !STARTER_PREFETCH_INTENTS.has(input.intent)) return null
+  if (input.selectionImage || input.practicePrompt) return null
+  const pages = input.paperEvidence.map(item => item.pageNumber).join(',')
+  return JSON.stringify([
+    input.title,
+    input.checkpoint.title,
+    input.intent,
+    input.sourcePage ?? 0,
+    (input.quote || '').slice(0, 160),
+    input.question.trim(),
+    pages,
+  ])
+}
+
+function setStarterPrefetch(key: string, promise: Promise<ReadingAskResult>): void {
+  if (starterPrefetchCache.size >= MAX_STARTER_PREFETCH_ENTRIES) {
+    const oldest = starterPrefetchCache.keys().next().value
+    if (oldest !== undefined) starterPrefetchCache.delete(oldest)
+  }
+  starterPrefetchCache.set(key, promise)
+}
+
+function raceWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise
+  if (signal.aborted) return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'))
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('The operation was aborted.', 'AbortError'))
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      value => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      reason => {
+        signal.removeEventListener('abort', onAbort)
+        reject(reason)
+      },
+    )
+  })
+}
+
+async function readReadingAskSse(response: Response, options?: AskReadingTutorOptions): Promise<ReadingAskResult> {
+  if (!response.body) {
+    return readApiJson<ReadingAskResult>(Promise.resolve(response), 'The learning service')
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let finalResult: ReadingAskResult | null = null
+
+  const processBlock = (block: string) => {
+    const dataLines = block
+      .split(/\r?\n/)
+      .filter(line => line.startsWith('data:'))
+      .map(line => line.slice(5).trimStart())
+    if (!dataLines.length) return
+    const raw = dataLines.join('\n').trim()
+    if (!raw || raw === '[DONE]') return
+    let event: Record<string, unknown>
+    try {
+      event = JSON.parse(raw) as Record<string, unknown>
+    } catch {
+      return
+    }
+    if (event.type === 'stage' && typeof event.stage === 'string') {
+      options?.onStage?.(event.stage)
+    } else if (event.type === 'delta') {
+      const text = typeof event.answer === 'string' ? event.answer : (typeof event.delta === 'string' ? event.delta : '')
+      if (text) options?.onDelta?.(text)
+    } else if (event.type === 'done' && event.result && typeof event.result === 'object') {
+      finalResult = event.result as ReadingAskResult
+    } else if (event.type === 'error') {
+      const message = typeof event.error === 'string' && event.error.trim()
+        ? event.error
+        : 'The learning service could not finish this answer.'
+      throw new Error(message)
+    }
+  }
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (value) buffer += decoder.decode(value, { stream: true })
+      const blocks = buffer.split(/\r?\n\r?\n/)
+      buffer = blocks.pop() ?? ''
+      for (const block of blocks) {
+        if (block.trim()) processBlock(block)
+      }
+      if (done) break
+    }
+    buffer += decoder.decode()
+    if (buffer.trim()) processBlock(buffer)
+  } finally {
+    reader.releaseLock()
+  }
+
+  if (!finalResult) {
+    throw new Error('The learning service ended before finishing the answer.')
+  }
+  return finalResult
+}
+
+async function fetchReadingTutor(input: AskReadingTutorInput, options?: AskReadingTutorOptions): Promise<ReadingAskResult> {
+  const wantStream = options?.stream !== false
+  const response = await fetch('/api/teach/ask', {
+    method: 'POST',
+    signal: options?.signal,
+    headers: {
+      'content-type': 'application/json',
+      ...(wantStream ? { accept: 'text/event-stream, application/json' } : {}),
+    },
+    body: JSON.stringify({
+      ...input,
+      stream: wantStream,
+      history: (input.history || [])
+        .filter(line => !line.pending)
+        .slice(-6)
+        .map(line => ({ role: line.role, text: line.text })),
+    }),
+  })
+  const contentType = response.headers?.get?.('content-type') || ''
+  if (response.ok && contentType.includes('text/event-stream')) {
+    return readReadingAskSse(response, options)
+  }
+  return readApiJson<ReadingAskResult>(Promise.resolve(response), 'The learning service')
+}
+
+export function prefetchReadingStarter(input: AskReadingTutorInput): void {
+  const key = starterCacheKey(input)
+  if (!key || starterPrefetchCache.has(key)) return
+  const promise = fetchReadingTutor(input, { stream: false }).catch(error => {
+    starterPrefetchCache.delete(key)
+    throw error
+  })
+  setStarterPrefetch(key, promise)
+  void promise.catch(() => undefined)
+}
+
+export async function askReadingTutor(
+  input: AskReadingTutorInput,
+  options?: AskReadingTutorOptions,
+): Promise<ReadingAskResult> {
+  const key = starterCacheKey(input)
+  if (key && starterPrefetchCache.has(key)) {
+    options?.onStage?.('Opening prepared answer…')
+    try {
+      return await raceWithSignal(starterPrefetchCache.get(key)!, options?.signal)
+    } catch (error) {
+      if ((error as { name?: string } | null)?.name === 'AbortError') throw error
+      starterPrefetchCache.delete(key)
+    }
+  }
+  return fetchReadingTutor(input, options)
+}
+
 export async function extractTaughtKnowledge(input: {
   paperTitle: string
   pageCount: number
@@ -313,49 +505,9 @@ export async function extractTaughtKnowledge(input: {
 }): Promise<ExtractedKnowledgeUpdate> {
   const uniquePages = [...new Set(input.checkpoint.sourcePages.filter(p => Number.isInteger(p) && p >= 1 && p <= input.pageCount))]
   if (!uniquePages.length) return { propositions: [], chains: [] }
-  const batches: number[][] = []
-  for (let i = 0; i < uniquePages.length; i += 3) batches.push(uniquePages.slice(i, i + 3))
-  const propositions = new Map<string, ExtractedKnowledgeUpdate['propositions'][number]>()
-  const canonicalToMergedId = new Map<string, string>()
-  const usedIds = new Set<string>()
-  let uniqueSeq = 0
-  const chains = new Map<string, ExtractedKnowledgeUpdate['chains'][number]>()
-  for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
-    const sourcePages = batches[batchIndex]
-    const part = await readApiJson<ExtractedKnowledgeUpdate>(fetch('/api/learning/knowledge', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...input, title: input.paperTitle, checkpoint: { ...input.checkpoint, sourcePages } }),
-    }), 'The learning service')
-    const batchItems = part.propositions || []
-    const batchRawIds = new Set(batchItems.map(x => x.id))
-    const localIdMap = new Map<string, string>()
-    for (const p of batchItems) {
-      const canonicalKey = p.existingId ? `existing:${p.existingId}` : `name:${p.name.trim().toLowerCase()}`
-      let mergedId = canonicalToMergedId.get(canonicalKey)
-      if (!mergedId) {
-        let candidate = p.existingId || p.id
-        while (usedIds.has(candidate) || (candidate !== p.id && batchRawIds.has(candidate))) candidate = `${p.id}__b${batchIndex + 1}_${++uniqueSeq}`
-        mergedId = candidate
-        usedIds.add(mergedId)
-        canonicalToMergedId.set(canonicalKey, mergedId)
-      }
-      localIdMap.set(p.id, mergedId)
-      const existing = propositions.get(mergedId)
-      if (existing) {
-        existing.sourcePages = [...new Set([...existing.sourcePages, ...p.sourcePages])]
-        existing.aliases = [...new Set([...existing.aliases, ...p.aliases])].slice(0, 8)
-      } else {
-        propositions.set(mergedId, { ...p, id: mergedId, sourcePages: [...p.sourcePages], aliases: [...p.aliases] })
-      }
-    }
-    for (const c of part.chains || []) {
-      const premises = c.premises.map(id => localIdMap.get(id) || id)
-      const conclusion = localIdMap.get(c.conclusion) || c.conclusion
-      const key = `${premises.join('|')}=>${conclusion}`
-      const existing = chains.get(key)
-      if (existing) existing.sourcePages = [...new Set([...existing.sourcePages, ...c.sourcePages])]
-      else chains.set(key, { ...c, premises, conclusion, sourcePages: [...c.sourcePages] })
-    }
-  }
-  return { propositions: [...propositions.values()], chains: [...chains.values()] }
+  return readApiJson<ExtractedKnowledgeUpdate>(fetch('/api/learning/knowledge', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...input, title: input.paperTitle, checkpoint: { ...input.checkpoint, sourcePages: uniquePages } }),
+  }), 'The learning service')
 }

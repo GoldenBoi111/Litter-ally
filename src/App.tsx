@@ -1,7 +1,7 @@
 import { Bookcase } from './Bookcase'
-import { SourceReader, type ReaderMoment } from './SourceReader'
+import { SourceReader, type ReaderInlineAsk, type ReaderMoment } from './SourceReader'
 import { explanationQuestion } from './reader-context.mjs'
-import { readingPlan } from './readingMode'
+import { buildCitationsFromSegments, pinBoundPages, readingPlan, sanitizeDetourOrigin, sanitizeTranscriptLine, type ReadingAskIntent, type ReadingDetourOrigin, type TranscriptLine } from './readingMode'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Confetti from 'react-confetti'
 import { Button } from './components/ui/button'
@@ -12,7 +12,7 @@ import 'tldraw/tldraw.css'
 import { latestConceptEvidence, listPapers, loadPaperBinary, loadKnowledgeGraph, loadLearningProfile, mergeTaughtKnowledge, paperCanvasPersistenceKey, readApiJson, recordPlanKnowledge, relevantKnowledge, saveLearningOutcome, saveLearningPlan, savePaper, updatePaperLessonFields, type ImportedPaper, type LearningEvidence } from './storage'
 import { readPaperEvidence, readPaperPage, questionPages } from './paper-text.mjs'
 import { applyDiagramPlan, applyTeachingBeat, buildCheckpointBrief, formatCheckpointBrief, getSelectionContext, getSelectionImage, getTeachingExecutionState, getWhiteboardContext, requestDiagramPlan, type DiagramBrief, type TeachingBeat, type TeachingPlan } from './lessonAgent'
-import { buildCombinedLessonMaterial, extractTaughtKnowledge, formatCourseJobStage, mergeCourseJob, readCourseJob, requestAdaptivePlan, requestAdaptiveRevision, requestDiagnosticTurn, requestFastPlan, shareDiagnosticWithPlanner, defaultLearningGoal, type DiagnosticTurn } from './learning'
+import { askReadingTutor, buildCombinedLessonMaterial, extractTaughtKnowledge, formatCourseJobStage, mergeCourseJob, prefetchReadingStarter, readCourseJob, requestAdaptivePlan, requestAdaptiveRevision, requestDiagnosticTurn, requestFastPlan, shareDiagnosticWithPlanner, defaultLearningGoal, type DiagnosticTurn } from './learning'
 import { AIMD, languageGuide, nextLevel, readLearnerSignal, type AimdSignal } from './aimd'
 import { DiagnosticChat } from './DiagnosticChat'
 import { finishPdfExtraction, type PdfExtraction } from './pdfImport'
@@ -23,13 +23,16 @@ import { PaperLoader } from './PaperLoader'
 import { Board } from './board/Board'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { ProjectOverview } from './pages/ProjectOverview'
-import './pages/pages.css'
 import { microphoneErrorMessage } from './micAccess'
 import { COMPARE_GOAL, DEEP_GOAL, loadProjects, newProject, projectBoardKey, projectSynthesisKey, saveProjects, summarizeSource, synthesizeProject, type Project, isCurrentSummary } from './projects'
 import { PersistentTldraw } from './persistentCanvas'
-import { lessonShapeUtils, type WidgetData } from './lessonWidgets'
+import './lessonWidgets'
+import { lessonShapeUtils } from './lessonWidgets'
 import { Wordmark } from './Logo'
 import { AccountSettings } from './AccountSettings'
+import { CommandPalette } from './CommandPalette'
+import { CircleNotch, MagnifyingGlass, Plus, UploadSimple, X } from '@phosphor-icons/react'
+import { Toaster } from 'sonner'
 import type { User } from './AuthGate'
 import type { HybridTutor, TutorCallbacks, TutorStatus } from './hybridTutor'
 
@@ -83,24 +86,24 @@ function IntakePanel({ busy, progress, error, onFiles, onUrl, onTopic }: IntakeP
 
   return (
     <div className="intake-panel">
-      <Tabs value={mode} onValueChange={value => setMode(value as 'file' | 'link')} className="intake-tabs">
-        <TabsList aria-label="Choose learning material" className="intake-tabs-list h-auto w-full justify-start gap-1 rounded-none border-b border-border p-0">
-          <TabsTrigger value="file" className="intake-tab h-8 flex-none px-2 py-1 text-xs">File</TabsTrigger>
-          <TabsTrigger value="link" className="intake-tab h-8 flex-none px-2 py-1 text-xs">Link</TabsTrigger>
-          <TabsTrigger value="topic" className="intake-tab h-8 flex-none px-2 py-1 text-xs">Topic</TabsTrigger>
+      <Tabs value={mode} onValueChange={value => setMode(value as 'file' | 'link' | 'topic')} className="intake-tabs">
+        <TabsList aria-label="Choose learning material" className="intake-tabs-list">
+          <TabsTrigger value="file" className="intake-tab">File</TabsTrigger>
+          <TabsTrigger value="link" className="intake-tab">Link</TabsTrigger>
+          <TabsTrigger value="topic" className="intake-tab">Topic</TabsTrigger>
         </TabsList>
       </Tabs>
       {mode === 'file' ? (
         <div className={`drop-zone ${dragging ? 'dragging' : ''}`} onDragEnter={event => { event.preventDefault(); setDragging(true) }} onDragOver={event => event.preventDefault()} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false) }} onDrop={event => { event.preventDefault(); setDragging(false); onFiles(Array.from(event.dataTransfer.files)) }}>
           <input ref={inputRef} className="file-input" type="file" accept=".pdf,.txt,.md,.markdown,.csv,.docx,.pptx,.xlsx,.ts,.tsx,.js,.jsx,.mjs,.py,.java,.go,.rs,.c,.h,.cpp,.cs,.rb,.php,.sh,.sql,.json,.yaml,.yml,.toml,.xml,image/*,audio/*,video/*" multiple aria-label="Choose learning material files" onChange={event => { if (event.currentTarget.files) onFiles(Array.from(event.currentTarget.files)); event.currentTarget.value = '' }} />
-          <div className="upload-symbol">+</div>
+          <div className="upload-symbol" aria-hidden="true"><UploadSimple size={20} weight="duotone" /></div>
           <b>{dragging ? 'Drop files to import' : 'Drop learning material here'}</b>
           <span>or <button type="button" className="browse-link" onClick={() => inputRef.current?.click()}>choose files</button></span>
         </div>
       ) : mode === 'link' ? (
         <form className="url-form" onSubmit={event => { event.preventDefault(); onUrl(url) }}>
           <label htmlFor="paper-url-modal">Paste a public link</label>
-          <div className="url-control"><Input id="paper-url-modal" type="url" autoComplete="url" inputMode="url" required placeholder="https://example.com/document.pdf" value={url} onChange={event => setUrl(event.target.value)} /><Button type="submit" size="icon-sm" disabled={busy || !url.trim()} aria-label="Add source">+</Button></div>
+          <div className="url-control"><Input id="paper-url-modal" type="url" autoComplete="url" inputMode="url" required placeholder="https://example.com/document.pdf" value={url} onChange={event => setUrl(event.target.value)} /><Button type="submit" size="icon-sm" disabled={busy || !url.trim()} aria-label="Add source"><Plus size={15} weight="bold" aria-hidden="true" /></Button></div>
         </form>
       ) : (
         <form className="url-form" onSubmit={event => { event.preventDefault(); onTopic(topic) }}>
@@ -108,7 +111,7 @@ function IntakePanel({ busy, progress, error, onFiles, onUrl, onTopic }: IntakeP
           <div className="url-control"><Input id="learning-topic" required maxLength={300} placeholder="e.g. how mRNA vaccines work" value={topic} onChange={event => setTopic(event.target.value)} /><Button type="submit" size="sm" className="url-submit-wide" disabled={busy || !topic.trim()}>Start</Button></div>
         </form>
       )}
-      {busy && <div className="import-progress" role="status"><span className="spinner" /> {progress || 'Preparing material...'}</div>}
+      {busy && <div className="import-progress" role="status"><CircleNotch size={15} weight="bold" className="alm-spin" aria-hidden="true" /> {progress || 'Preparing material…'}</div>}
       {error && <div className="import-error" role="alert"><b>Could not import that source</b><span>{error}</span></div>}
     </div>
   )
@@ -154,6 +157,7 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
   const drawAbortRef = useRef<AbortController | null>(null)
   /** Diagrams draw in the background while beats run, so they get their own abort handle. */
   const diagramAbortRef = useRef<AbortController | null>(null)
+  const askAbortRef = useRef<AbortController | null>(null)
   const agentCursorRef = useRef<HTMLDivElement>(null)
   const agentCursorPointRef = useRef<{ x: number; y: number } | null>(null)
   const agentCursorHideRef = useRef<number | undefined>(undefined)
@@ -165,6 +169,7 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
   const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>([])
   const [libraryReady, setLibraryReady] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
   const [view, setView] = useState<View>(route.view)
   const [accountOpen, setAccountOpen] = useState(false)
   const [whiteboardReady, setWhiteboardReady] = useState(false)
@@ -308,10 +313,13 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
   const [tutorStatus, setTutorStatus] = useState<TutorStatus>('idle')
   const [tutorMicMuted, setTutorMicMuted] = useState(true)
   const [tutorDetail, setTutorDetail] = useState('')
-  const [transcript, setTranscript] = useState<Array<{ role: 'Tutor' | 'You'; text: string }>>([])
+  const [transcript, setTranscript] = useState<TranscriptLine[]>([])
   const transcriptRef = useRef(transcript)
   const checkpointTranscriptStartRef = useRef(0)
   transcriptRef.current = transcript
+  const [detourOrigin, setDetourOriginState] = useState<ReadingDetourOrigin | null>(null)
+  const detourOriginRef = useRef<ReadingDetourOrigin | null>(null)
+  const [readerRestore, setReaderRestore] = useState<{ sourceId: string; page: number; quote?: string } | null>(null)
   const [knowledgeGraph, setKnowledgeGraph] = useState<Awaited<ReturnType<typeof loadKnowledgeGraph>>>({ nodes: [], edges: [] })
   const knowledgeGraphRef = useRef(knowledgeGraph)
   knowledgeGraphRef.current = knowledgeGraph
@@ -438,7 +446,7 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
     tutorRef.current = null
     const saved = papers.find(paper => paper.id === currentId)?.lessonState
     const savedTranscript = Array.isArray(saved?.transcript)
-      ? saved.transcript.filter(line => line && (line.role === 'Tutor' || line.role === 'You') && typeof line.text === 'string').slice(-8)
+      ? saved.transcript.map(sanitizeTranscriptLine).filter((line): line is TranscriptLine => Boolean(line)).slice(-8)
       : []
     const savedSourceIds = saved?.sourceIds?.filter(id => id !== currentId && papers.some(paper => paper.id === id)) || []
     const primaryPaper = papers.find(paper => paper.id === currentId)
@@ -456,6 +464,8 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
     trackCourseJob(restored?.pendingJob?.jobId && restored.pendingJob.paperId === currentId ? { ...restored.pendingJob, status: 'running' } : null)
     transcriptRef.current = restored ? savedTranscript : []
     setTranscript(transcriptRef.current)
+    detourOriginRef.current = restored ? sanitizeDetourOrigin(restored.detourOrigin) : null
+    setDetourOriginState(detourOriginRef.current)
     setTutorStatus('idle')
     setTutorMicMuted(true)
     setTutorDetail(missingLessonSource
@@ -467,7 +477,7 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentId])
 
-  const persistLessonState = useCallback(async (nextPlan: TeachingPlan, nextCheckpoint: number, resetAssessments = false, targetPaper = currentPaperRef.current, nextTranscript = transcriptRef.current) => {
+  const persistLessonState = useCallback(async (nextPlan: TeachingPlan, nextCheckpoint: number, resetAssessments = false, targetPaper: ImportedPaper | null = currentPaperRef.current, nextTranscript = transcriptRef.current) => {
     if (!targetPaper) return
     const currentSourceIds = [targetPaper.id, ...selectedSourceIdsRef.current.filter(id => id !== targetPaper.id)]
     const cappedTranscript = nextTranscript.slice(-8).map(line => ({ ...line, text: line.text.slice(-4000) }))
@@ -485,6 +495,7 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
           ...(preserveExistingPlan || (existing && !corpusChanged) ? {} : { plan: activePlan }),
           checkpointIndex: nextCheckpoint,
           transcript: cappedTranscript,
+          detourOrigin: detourOriginRef.current ?? null,
           ...(resetAssessments && latestPaper.learningState ? {} : {}),
         }
       })
@@ -1055,8 +1066,13 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
     }
   }, [currentPaper, drawDiagram, knowledgeGraph, learnerEvidence, moveCheckpoint, presentTeachingBeat, readSourcePage, restartConcept, showOutsideImage, showSourcePage, updateDiagnosticChat, clearLessonBoard, persistLessonState])
 
+  const stopAsk = useCallback(() => {
+    askAbortRef.current?.abort()
+    askAbortRef.current = null
+  }, [])
+
   const pauseTutor = useCallback(() => {
-    drawAbortRef.current?.abort(); diagramAbortRef.current?.abort()
+    drawAbortRef.current?.abort(); diagramAbortRef.current?.abort(); askAbortRef.current?.abort()
     tutorRef.current?.pause()
     setTutorMicMuted(true)
     setTutorDetail('Lesson paused. Your canvas and checkpoint are saved.')
@@ -1077,18 +1093,29 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
     void tutorRef.current?.setMicMuted(true)
   }, [])
 
+  const persistDetourOrigin = useCallback((next: ReadingDetourOrigin | null) => {
+    detourOriginRef.current = next
+    setDetourOriginState(next)
+    const activePlan = planRef.current
+    const targetPaper = currentPaperRef.current
+    if (activePlan && targetPaper) {
+      void persistLessonState(activePlan, checkpointIndexRef.current, false, targetPaper, transcriptRef.current)
+    }
+  }, [persistLessonState])
+
   const resumeTutor = useCallback(() => {
     const activePlan = planRef.current
     if (!activePlan) return
     const index = checkpointIndexRef.current
     const checkpoint = activePlan.sessions[index]
     if (!tutorRef.current) { void startTutor(); return }
+    tutorRef.current.syncTranscript(transcriptRef.current)
     tutorRef.current.resume(buildCheckpointBrief(activePlan, index, knowledgeGraph, learnerEvidence, currentPaper?.pageCount))
     setTutorDetail(`Resuming ${checkpoint.title}.`)
   }, [currentPaper, knowledgeGraph, learnerEvidence, startTutor])
 
   const stopTutor = useCallback(() => {
-    drawAbortRef.current?.abort(); diagramAbortRef.current?.abort()
+    drawAbortRef.current?.abort(); diagramAbortRef.current?.abort(); askAbortRef.current?.abort()
     tutorRef.current?.close()
     tutorRef.current = null
     setTutorMicMuted(true)
@@ -1096,36 +1123,159 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
     setTutorDetail('Conversation stopped. Your checkpoint and canvas remain saved.')
   }, [])
 
-  const askTutor = useCallback(async (question: string, selectionImage?: string, selectionContext?: ReturnType<typeof getSelectionContext>) => {
+  const askTutor = useCallback(async (
+    question: string,
+    selectionImage?: string,
+    selectionContext?: ReturnType<typeof getSelectionContext>,
+    options?: { targetPaper?: ImportedPaper; quote?: string; sourcePage?: number; intent?: ReadingAskIntent; practicePrompt?: string; practiceOrigin?: { sourceId?: string; page?: number; sourcePages?: number[]; quote?: string }; isDetour?: boolean },
+  ): Promise<boolean> => {
     lastLearnerLineRef.current = question
     applyLanguageSignalRef.current(readLearnerSignal(question))
-    const paper = currentPaper
+    const paper = options?.targetPaper || currentPaper
     if (!paper) throw new Error('Open a source before asking a question.')
     const sessionGen = lessonGenRef.current
     const activePlan = planRef.current || readingPlan(paper.title)
     if (!planRef.current) { planRef.current = activePlan; setPlan(activePlan); checkpointIndexRef.current = 0; setCheckpointIndex(0) }
     const base = activePlan.sessions[checkpointIndexRef.current]
     const checkpoint = { ...base, sourcePages: base.sourcePages }
-    if (tutorRef.current && ['listening', 'speaking', 'drawing'].includes(tutorStatus)) {
-      tutorRef.current.ask(question)
-      return
+    const activeVoice = pageContext.current.view === 'lesson' && tutorRef.current && ['listening', 'speaking', 'drawing'].includes(tutorStatus)
+    const boundPages = options?.practiceOrigin?.sourcePages?.length
+      ? options.practiceOrigin.sourcePages
+      : (options?.practiceOrigin?.page ? [options.practiceOrigin.page] : undefined)
+    const effectiveQuote = options?.practiceOrigin?.quote ?? options?.quote
+    const effectiveSourcePage = options?.practiceOrigin?.page ?? options?.sourcePage
+    if (activeVoice && (!options?.intent || options.intent === 'explain')) {
+      tutorRef.current!.syncTranscript(transcriptRef.current.filter(line => !line.pending))
+      tutorRef.current!.ask(question)
+      return true
     }
-    const editor = editorRef.current
+    if (activeVoice && options?.intent === 'check_attempt' && options.practicePrompt) {
+      tutorRef.current!.syncTranscript(transcriptRef.current.filter(line => !line.pending))
+      const originEvidence = boundPages?.length
+        ? readPaperEvidence(paper.text, boundPages.slice(0, 3), paper.pageCount, [options.practicePrompt, effectiveQuote || ''].filter(Boolean).join(' ')).map(item => item.text).join('\n\n')
+        : ''
+      const originNote = effectiveSourcePage || boundPages?.length
+        ? ` (grounded in segment/page ${boundPages?.join(', ') || effectiveSourcePage}${effectiveQuote ? `; passage: "${effectiveQuote}"` : ''})`
+        : ''
+      tutorRef.current!.ask(`Here is my attempt at "${options.practicePrompt}"${originNote}: ${question}\nEvaluate it against that exact passage and name any misconception.${originEvidence ? `\n\nOriginal evidence:\n${originEvidence}` : ''}`)
+      return true
+    }
+    askAbortRef.current?.abort()
+    const controller = new AbortController()
+    askAbortRef.current = controller
+    const editor = pageContext.current.view === 'lesson' ? editorRef.current : null
     const selection = selectionContext || (editor ? getSelectionContext(editor) : null)
-    checkpoint.sourcePages = questionPages(paper.text, question + ' ' + (selection?.shapes.map(shape => shape.text).join(' ') || ''), paper.pageCount)
-    const markedImage = selectionImage || (selection && editor ? await getSelectionImage(editor).catch(() => undefined) : undefined)
-    const result = await readApiJson<{ answer: string; canvasWidget?: WidgetData | null }>(fetch('/api/teach/ask', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        title: paper.title, question, checkpoint,
-        paperEvidence: readPaperEvidence(paper.text, checkpoint.sourcePages, paper.pageCount, question + ' ' + checkpoint.pageFocus),
-        selection, selectionImage: markedImage, history: transcriptRef.current.slice(-6),
-      }),
-    }), 'The learning service')
-    if (pageContext.current.currentId !== paper.id || pageContext.current.view !== 'lesson' || lessonGenRef.current !== sessionGen) return
-    if (typeof result.answer !== 'string' || !result.answer.trim()) throw new Error('The tutor returned no answer.')
+    const preferredPages = boundPages || (effectiveSourcePage ? [effectiveSourcePage] : base.sourcePages)
+    const queryWithContext = [options?.practicePrompt || '', question, effectiveQuote || '', selection?.shapes.map(shape => shape.text).join(' ') || ''].filter(Boolean).join(' ')
+    const matchedPages = questionPages(paper.text, queryWithContext, paper.pageCount, preferredPages)
+    checkpoint.sourcePages = options?.intent === 'check_attempt'
+      ? pinBoundPages(boundPages, matchedPages, paper.pageCount)
+      : matchedPages
+
+    const baseHistory = transcriptRef.current.filter(line => !line.pending)
+    const learnerLine: TranscriptLine = {
+      role: 'You',
+      text: question,
+      ...(effectiveQuote ? { quote: effectiveQuote.slice(0, 1200) } : {}),
+      ...(effectiveSourcePage ? { sourcePage: effectiveSourcePage } : {}),
+      ...(options?.isDetour ? { isDetour: true } : {}),
+    }
+    let pendingStage = effectiveSourcePage
+      ? `Reading p. ${effectiveSourcePage}…`
+      : (checkpoint.sourcePages[0] ? `Reading p. ${checkpoint.sourcePages[0]}…` : 'Thinking…')
+    let streamingText = ''
+    const pushOptimistic = () => {
+      if (controller.signal.aborted || pageContext.current.currentId !== paper.id || lessonGenRef.current !== sessionGen) return
+      const pendingLine: TranscriptLine = {
+        role: 'Tutor',
+        text: streamingText,
+        pending: true,
+        pendingStage,
+        ...(options?.isDetour ? { isDetour: true } : {}),
+      }
+      const next = [...baseHistory, learnerLine, pendingLine].slice(-8)
+      transcriptRef.current = next
+      setTranscript(next)
+    }
+    pushOptimistic()
+
+    let deltaTimer: number | undefined
+    const scheduleDeltaFlush = () => {
+      if (deltaTimer !== undefined) return
+      deltaTimer = window.setTimeout(() => {
+        deltaTimer = undefined
+        pushOptimistic()
+      }, 45)
+    }
+
+    const wantsBoardSketch = pageContext.current.view === 'lesson'
+      && /\b(?:draw|diagram|visual(?:ize|ise|ization)?|sketch|illustrate)\b/i.test(question)
+      && !/\b(?:table|compare|comparison|chart|bar|line|graph|timeline)\b/i.test(question)
+    let parallelDiagramPromise: Promise<unknown> | null = null
+    if (wantsBoardSketch) {
+      parallelDiagramPromise = drawDiagram(
+        0,
+        `Illustrate this explanation: ${question}${effectiveQuote ? `\nFocused passage: ${effectiveQuote}` : ''}`,
+      ).catch(() => undefined)
+    }
+
+    let result
+    try {
+      const markedImage = selectionImage || (selection && editor ? await getSelectionImage(editor).catch(() => undefined) : undefined)
+      if (controller.signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError')
+      result = await askReadingTutor({
+        title: paper.title,
+        question,
+        checkpoint,
+        paperEvidence: readPaperEvidence(paper.text, checkpoint.sourcePages, paper.pageCount, [queryWithContext, checkpoint.pageFocus].filter(Boolean).join(' ')),
+        selection,
+        selectionImage: markedImage,
+        history: baseHistory,
+        quote: effectiveQuote,
+        sourcePage: effectiveSourcePage,
+        intent: options?.intent,
+        practicePrompt: options?.practicePrompt,
+      }, {
+        signal: controller.signal,
+        onStage: stage => {
+          pendingStage = stage
+          pushOptimistic()
+        },
+        onDelta: partial => {
+          streamingText = partial
+          scheduleDeltaFlush()
+        },
+      })
+    } catch (reason) {
+      if (deltaTimer !== undefined) window.clearTimeout(deltaTimer)
+      if (askAbortRef.current === controller) askAbortRef.current = null
+      if ((reason as { name?: string } | null)?.name === 'AbortError') {
+        if (parallelDiagramPromise) diagramAbortRef.current?.abort()
+        if (pageContext.current.currentId === paper.id && lessonGenRef.current === sessionGen) {
+          transcriptRef.current = baseHistory
+          setTranscript(baseHistory)
+        }
+        return false
+      }
+      if (parallelDiagramPromise) diagramAbortRef.current?.abort()
+      if (pageContext.current.currentId === paper.id && lessonGenRef.current === sessionGen) {
+        transcriptRef.current = baseHistory
+        setTranscript(baseHistory)
+      }
+      throw reason
+    }
+    if (deltaTimer !== undefined) window.clearTimeout(deltaTimer)
+    if (askAbortRef.current === controller) askAbortRef.current = null
+    if (pageContext.current.currentId !== paper.id || lessonGenRef.current !== sessionGen) return false
+    if (typeof result.answer !== 'string' || !result.answer.trim()) {
+      transcriptRef.current = baseHistory
+      setTranscript(baseHistory)
+      throw new Error('The tutor returned no answer.')
+    }
     let tutorReply = result.answer.trim()
-    if (result.canvasWidget) {
+    let widgetRenderedOnCanvas = false
+    if (result.canvasWidget && pageContext.current.view === 'lesson' && editorRef.current) {
+      if (parallelDiagramPromise) diagramAbortRef.current?.abort()
       const widget = result.canvasWidget
       const actionId = `chat_${crypto.randomUUID().replaceAll('-', '')}`
       try {
@@ -1139,19 +1289,68 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
         setTutorDetail(errorMessage(reason))
         throw reason
       }
+      widgetRenderedOnCanvas = true
       setTutorStatus('idle')
       setTutorDetail('Canvas updated.')
       tutorReply = `Added “${widget.title}” to the canvas.`
     }
-    const lines = [...transcriptRef.current, { role: 'You' as const, text: question }, { role: 'Tutor' as const, text: tutorReply }].slice(-8)
+    const citations = buildCitationsFromSegments(result.citedPages, paper.sourceSegments, paper.id, paper.title)
+    const tutorLine: TranscriptLine = {
+      role: 'Tutor',
+      text: tutorReply,
+      citedPages: result.citedPages,
+      ...(citations.length ? { citations } : {}),
+      needsDrawing: result.needsDrawing,
+      ...(result.missingPrerequisite ? { missingPrerequisite: result.missingPrerequisite } : {}),
+      ...(result.practice ? {
+        practice: {
+          ...result.practice,
+          originSourceId: paper.id,
+          originPage: effectiveSourcePage || result.citedPages[0] || preferredPages[0],
+          originSourcePages: result.citedPages.length ? result.citedPages : preferredPages.slice(0, 3),
+          ...(effectiveQuote ? { originQuote: effectiveQuote.slice(0, 1200) } : {}),
+        },
+      } : {}),
+      ...(result.canvasWidget && !widgetRenderedOnCanvas ? { widget: result.canvasWidget } : {}),
+      ...(options?.isDetour ? { isDetour: true } : {}),
+    }
+    const lines = [...baseHistory, learnerLine, tutorLine].slice(-8)
     transcriptRef.current = lines
     setTranscript(lines)
+    tutorRef.current?.syncTranscript(lines)
     void persistLessonState(planRef.current || activePlan, checkpointIndexRef.current, false, currentPaperRef.current || paper, lines)
       .catch(reason => setTutorDetail(`Conversation could not be saved: ${errorMessage(reason)}`))
-    if (!result.canvasWidget && /\b(?:draw|diagram|visual(?:ize|ise|ization)?|sketch|illustrate)\b/i.test(question)) {
+    if (pageContext.current.view === 'lesson' && !result.canvasWidget && !parallelDiagramPromise && /\b(?:draw|diagram|visual(?:ize|ise|ization)?|sketch|illustrate)\b/i.test(question)) {
       void drawDiagram(0, `Illustrate this explanation: ${question}\n${result.answer}`).catch(() => undefined)
     }
-  }, [currentPaper, currentId, tutorStatus, presentTeachingBeat, drawDiagram, clearLessonBoard, persistLessonState])
+    return true
+  }, [currentPaper, tutorStatus, presentTeachingBeat, drawDiagram, persistLessonState])
+
+  const prefetchStarter = useCallback((
+    question: string,
+    options?: { targetPaper?: ImportedPaper; quote?: string; sourcePage?: number; intent?: ReadingAskIntent },
+  ) => {
+    const paper = options?.targetPaper || currentPaper
+    if (!paper || askAbortRef.current) return
+    const activeVoice = pageContext.current.view === 'lesson' && tutorRef.current && ['listening', 'speaking', 'drawing'].includes(tutorStatus)
+    if (activeVoice) return
+    const activePlan = planRef.current || readingPlan(paper.title)
+    const base = activePlan.sessions[checkpointIndexRef.current]
+    const checkpoint = { ...base, sourcePages: base.sourcePages }
+    const preferredPages = options?.sourcePage ? [options.sourcePage] : base.sourcePages
+    const queryWithContext = [question, options?.quote || ''].filter(Boolean).join(' ')
+    checkpoint.sourcePages = questionPages(paper.text, queryWithContext, paper.pageCount, preferredPages)
+    prefetchReadingStarter({
+      title: paper.title,
+      question,
+      checkpoint,
+      paperEvidence: readPaperEvidence(paper.text, checkpoint.sourcePages, paper.pageCount, [queryWithContext, checkpoint.pageFocus].filter(Boolean).join(' ')),
+      history: transcriptRef.current.filter(line => !line.pending),
+      quote: options?.quote,
+      sourcePage: options?.sourcePage,
+      intent: options?.intent,
+    })
+  }, [currentPaper, tutorStatus])
 
   useEffect(() => {
     if (view !== 'lesson' || !whiteboardReady || !readerMoment || currentPaper?.id !== readerMoment.sourceId) return
@@ -1182,12 +1381,21 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
         const bounds = editor.getShapePageBounds(id)
         if (bounds) editor.zoomToBounds(bounds, { targetZoom: 0.8 })
       }
-      setTutorDetail('Your source is on the whiteboard. Looking at this part together...')
+      if (moment.widget) {
+        const widgetActionId = `reader_widget_${crypto.randomUUID().replaceAll('-', '')}`
+        await presentTeachingBeat({
+          beatId: widgetActionId, context: `Showing "${moment.widget.title}" from the reader.`, speech: '', pauseMs: 0, waitForLearner: true, placement: 'new-section', anchorBeatId: '',
+          actions: [{ _type: 'widget', id: widgetActionId, atMs: 0, x: 0, y: 0, w: 420, h: 260, ...moment.widget }],
+        })
+        if (navigationVersion.current !== version) return
+      }
+      setTutorDetail(moment.widget ? `Placed "${moment.widget.title}" on the whiteboard.` : 'Your source is on the whiteboard. Looking at this part together...')
       const selectionImage = await getSelectionImage(editor).catch(() => undefined)
       if (navigationVersion.current !== version) return
       let tutor = tutorRef.current
       if (tutor?.connected) {
         const activePlan = planRef.current!
+        tutor.syncTranscript(transcriptRef.current)
         tutor.resume(buildCheckpointBrief(activePlan, checkpointIndexRef.current, knowledgeGraph, learnerEvidence, currentPaper.pageCount))
       } else {
         const connection = await startTutor()
@@ -1195,10 +1403,13 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
         tutor = connection.tutor
       }
       if (navigationVersion.current !== version) { tutor.pause(); return }
-      tutor.ask(explanationQuestion(currentPaper.title, moment.page, moment.quote, moment.seconds, moment.question) + ` Use page ${moment.page} as the source segment.`, { imageUrl: selectionImage, explainOnBoard: true })
+      const widgetContext = moment.widget
+        ? ` The data widget "${moment.widget.title}" (${JSON.stringify(moment.widget)}) is already placed on the canvas—walk through its values without recreating it.`
+        : ''
+      tutor.ask(explanationQuestion(currentPaper.title, moment.page, moment.quote, moment.seconds, moment.question) + ` Use page ${moment.page} as the source segment.${widgetContext}`, { imageUrl: selectionImage, explainOnBoard: !moment.widget })
       editor.selectNone()
     })().catch(reason => { if (navigationVersion.current === version) { setHandoffError(errorMessage(reason)); setTutorStatus('error'); setTutorDetail(errorMessage(reason)) } })
-  }, [view, whiteboardReady, readerMoment, currentPaper, currentId, showSourcePage, startTutor, knowledgeGraph, learnerEvidence])
+  }, [view, whiteboardReady, readerMoment, currentPaper, currentId, showSourcePage, presentTeachingBeat, startTutor, knowledgeGraph, learnerEvidence])
 
   const storeTeachingPlan = useCallback(async (paper: ImportedPaper, nextPlan: TeachingPlan, pendingJob: { jobId: string; paperId: string } | null = null) => {
     if (currentId !== paper.id) return
@@ -1476,7 +1687,12 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
         </nav>
         {view === 'board' && <button className="deep-learn-top" onClick={openDeep} disabled={!contentSources.length} title={contentSources.length ? `Learn all ${contentSources.length} content ${contentSources.length === 1 ? 'source' : 'sources'} in this project, start to finish` : 'Add a content source to learn this project'}>Deep learn project</button>}
         <div className="top-actions">
-          {view === 'board' && <button className="board-role-tag add-sources-badge" onClick={() => navigate('overview')}>ADD SOURCES</button>}
+          <Button size="sm" variant="outline" className="top-index-btn" onClick={() => setPaletteOpen(true)} aria-label="Open workspace index">
+            <MagnifyingGlass size={15} weight="regular" aria-hidden="true" />
+            <span>Index</span>
+            <kbd className="alm-kbd">⌘K</kbd>
+          </Button>
+          {view === 'board' && <button className="board-role-tag add-sources-badge" onClick={() => navigate('overview')}>Add sources</button>}
           {view === 'overview' && <Button size="sm" variant="outline" onClick={() => navigate('board')}>Board</Button>}
           {view === 'lesson' && currentPaper && <Button size="sm" variant="outline" onClick={() => { tutorRef.current?.pause(); drawAbortRef.current?.abort(); setWhiteboardReady(false); navigate('reader') }}>Back to reading</Button>}
           {view === 'lesson' && activeProject && <Button size="sm" variant="outline" onClick={() => navigate('overview')}>Sources</Button>}
@@ -1515,11 +1731,51 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
             onOpen={openLesson} onCompare={openCompare} onAdd={openAdd}
             onChangeRole={changeDocumentRole}
           />)
-          : view === 'reader' && papers.find(paper => paper.id === currentId) ? <SourceReader key={currentId} source={papers.find(paper => paper.id === currentId)!} onPrepareExplain={() => {
+          : view === 'reader' && papers.find(paper => paper.id === currentId) ? <SourceReader
+            key={`${currentId}-${readerRestore?.sourceId === currentId ? `${readerRestore.page}-${Boolean(readerRestore.quote)}` : 'default'}`}
+            source={papers.find(paper => paper.id === currentId)!}
+            transcript={selectedSourceIds.length > 0 ? [] : transcript}
+            detourOrigin={detourOrigin}
+            initialRestore={readerRestore}
+            onDetourChange={origin => persistDetourOrigin(origin)}
+            onReturnFromDetour={origin => {
+              persistDetourOrigin(null)
+              setReaderRestore({ sourceId: origin.sourceId, page: origin.page, quote: origin.quote })
+              if (origin.view === 'lesson') {
+                if (typeof origin.checkpointIndex === 'number') selectCheckpoint(origin.checkpointIndex)
+                navigate('lesson', activeProjectId, origin.sourceId)
+              } else {
+                navigate('reader', activeProjectId, origin.sourceId)
+              }
+            }}
+            onOpenSourcePage={citation => {
+              if (!citation.sourceId || !papers.some(p => p.id === citation.sourceId)) return
+              setReaderRestore({ sourceId: citation.sourceId, page: citation.localPage })
+              navigate('reader', activeProjectId, citation.sourceId)
+            }}
+            onAskInline={async (ask: ReaderInlineAsk) => {
+            const target = papers.find(paper => paper.id === ask.sourceId)
+            return askTutor(ask.question || '', undefined, undefined, {
+              targetPaper: target,
+              quote: ask.quote,
+              sourcePage: ask.page,
+              intent: ask.intent,
+              practicePrompt: ask.practicePrompt,
+              practiceOrigin: ask.practiceOrigin,
+              isDetour: ask.isDetour,
+            })
+          }}
+            onPrefetchInline={ask => {
+              const target = papers.find(paper => paper.id === ask.sourceId)
+              prefetchStarter(ask.question || '', { targetPaper: target, quote: ask.quote, sourcePage: ask.page, intent: ask.intent })
+            }}
+            onStopInline={stopAsk}
+            onPrepareExplain={() => {
             if (!tutorRef.current?.connected) { void readerAudio.current?.close(); readerAudio.current = new AudioContext(); void readerAudio.current.resume() }
           }} onBack={() => navigate(activeProject ? 'overview' : 'projects')} onExplain={moment => {
             const corpusChanged = selectedSourceIds.length > 0 || moment.sourceId !== currentId
             if (corpusChanged) {
+              stopAsk()
               tutorRef.current?.close()
               tutorRef.current = null
               lessonGenRef.current += 1
@@ -1527,6 +1783,8 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
               setPlan(null)
               transcriptRef.current = []
               setTranscript([])
+              detourOriginRef.current = null
+              setDetourOriginState(null)
               lastLearnerLineRef.current = ''
               trackCourseJob(null)
               awaitingNextRef.current = false
@@ -1612,15 +1870,29 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
             {currentPaper && <LessonDock
               notice={handoffError && <div className="reader-handoff-error" role="alert"><p>{handoffError}</p><Button size="sm" onClick={() => { const moment = processingMoment.current; if (moment) { processingMoment.current = null; setHandoffError(''); setReaderMoment(moment) } }}>Try explanation again</Button></div>}
               plan={plan} planBusy={planBusy} checkpointIndex={checkpointIndex} status={tutorStatus} detail={tutorDetail || error}
-              micMuted={tutorMicMuted} transcript={transcript} videoSegments={videoSegments} showReturnToTutor={showReturnToTutor} onReturnToTutor={returnToTutor}
-              onBuild={() => void generateTeachingPlan()} onAsk={question => askTutor(question)} onStart={() => void startTutor()} onPause={pauseTutor} onResume={resumeTutor} onStop={stopTutor}
+              micMuted={tutorMicMuted} transcript={transcript} currentSourceId={currentPaper.id} detourOrigin={detourOrigin}
+              onDetourChange={origin => persistDetourOrigin(origin)}
+              onReturnFromDetour={origin => {
+                persistDetourOrigin(null)
+                if (origin.view === 'reader') {
+                  setReaderRestore({ sourceId: origin.sourceId, page: origin.page, quote: origin.quote })
+                  tutorRef.current?.pause(); drawAbortRef.current?.abort(); setWhiteboardReady(false)
+                  navigate('reader', activeProjectId, origin.sourceId)
+                } else {
+                  if (typeof origin.checkpointIndex === 'number') selectCheckpoint(origin.checkpointIndex)
+                  returnToTutor()
+                }
+              }}
+              onSelectCitation={cite => { void showSourcePage(cite.page).then(result => setTutorDetail(result.message)) }}
+              videoSegments={videoSegments} showReturnToTutor={showReturnToTutor} onReturnToTutor={returnToTutor}
+              onBuild={() => void generateTeachingPlan()} onAsk={(question, options) => askTutor(question, undefined, undefined, options)} onPrefetchAsk={(question, options) => prefetchStarter(question, options)} onStopAsk={stopAsk} onStart={() => void startTutor()} onPause={pauseTutor} onResume={resumeTutor} onStop={stopTutor}
               onSelectCheckpoint={selectCheckpoint} onTalkStart={startTutorPushToTalk} onTalkEnd={endTutorPushToTalk}
               onShowVideoSegment={async pageNumber => { const result = await showSourcePage(pageNumber); setTutorDetail(result.message) }}
             />}
             {lessonComplete && <div className="lesson-completion" role="status" aria-live="polite">
-              <Confetti width={windowSize.width} height={windowSize.height} numberOfPieces={220} recycle={false} colors={['#f8dc4c', '#2c4f9e', '#f8f5ee', '#e7a04c', '#78a66a']} />
+              <Confetti width={windowSize.width} height={windowSize.height} numberOfPieces={220} recycle={false} colors={['#b51d62', '#26384d', '#eef1f5', '#2a6e4d', '#8e621f']} />
               <section className="lesson-completion-card">
-                <strong>You're done!</strong>
+                <strong>You’re done!</strong>
                 <span>Do you have any questions?</span>
                 <button onClick={() => setLessonComplete(false)}>Close</button>
               </section>
@@ -1631,11 +1903,24 @@ export default function App({ user, onUserUpdated, onSignOut, notice }: { user: 
 
       </div>
 
-      <dialog ref={modalRef} className="ingest-dialog" onClose={() => setAddOpen(false)} onClick={event => { if (event.target === modalRef.current) setAddOpen(false) }}>
-        <div className="dialog-head"><h2>Add material</h2><button className="dialog-close" onClick={() => setAddOpen(false)} aria-label="Close import dialog">x</button></div>
-        <IntakePanel busy={busy} progress={progress} error={error} onFiles={files => void importFiles(files)} onUrl={url => void importUrl(url)} onTopic={topic => void createTopicLesson(topic)} />
+      <dialog ref={modalRef} className="ingest-dialog" onClose={() => setAddOpen(false)} onMouseDown={event => { if (event.target === modalRef.current) setAddOpen(false) }}>
+        <div className="ingest-dialog-surface">
+          <div className="dialog-head"><h2>Add material</h2><button className="dialog-close" onClick={() => setAddOpen(false)} aria-label="Close import dialog"><X size={16} weight="regular" aria-hidden="true" /></button></div>
+          <IntakePanel busy={busy} progress={progress} error={error} onFiles={files => void importFiles(files)} onUrl={url => void importUrl(url)} onTopic={topic => void createTopicLesson(topic)} />
+        </div>
       </dialog>
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        sources={papers.filter(p => p.documentRole !== 'process')}
+        projects={projects}
+        onOpenSource={openLesson}
+        onOpenProject={id => navigate('overview', id)}
+        onAddMaterial={openAdd}
+        onOpenAccount={() => setAccountOpen(true)}
+      />
       {accountOpen && <AccountSettings user={user} onUserUpdated={onUserUpdated} onSignOut={onSignOut} onClose={() => setAccountOpen(false)} />}
+      <Toaster position="bottom-right" toastOptions={{ style: { background: 'var(--color-sheet)', border: '1px solid var(--color-rule-2)', color: 'var(--color-ink)', fontFamily: 'var(--font-display)', borderRadius: 'var(--radius-card)' } }} />
       <div className="status-live" role="status">{status}</div>
     </main>
   )

@@ -65,36 +65,36 @@ test('buildCombinedLessonMaterial combines extra papers even without precomputed
   assert.ok(withOmittedExtra.text.length <= 1_500_000)
 })
 
-test('extractTaughtKnowledge batches wide checkpoints (>3 sourcePages) into <=3-page API calls', async () => {
+test('extractTaughtKnowledge delegates wide checkpoints (>3 sourcePages) to a single server call', async () => {
   const savedFetch = globalThis.fetch
-  const requestedBatches = []
-  globalThis.fetch = async (_url, init) => {
+  const requestedPages = []
+  globalThis.fetch = async (url, init) => {
+    assert.equal(url, '/api/learning/knowledge')
     const body = JSON.parse(init.body)
-    requestedBatches.push(body.checkpoint.sourcePages)
+    requestedPages.push(body.checkpoint.sourcePages)
     return new Response(JSON.stringify({
-      propositions: [{ id: 'p1', name: 'P1', statement: 'S1', aliases: [], existingId: null, sourcePages: [body.checkpoint.sourcePages[0]] }],
-      chains: [{ premises: ['a'], conclusion: 'b', reason: 'r', sourcePages: [body.checkpoint.sourcePages[0]] }],
+      propositions: [{ id: 'p1', name: 'P1', statement: 'S1', aliases: [], existingId: null, sourcePages: [1, 4] }],
+      chains: [{ premises: ['p1'], conclusion: 'p1', reason: 'r', sourcePages: [1, 4] }],
     }), { status: 200, headers: { 'content-type': 'application/json' } })
   }
   try {
-  const out = await extractTaughtKnowledge({
+    const out = await extractTaughtKnowledge({
       paperTitle: 'Wide Paper',
       pageCount: 6,
       text: 'x',
-      checkpoint: { title: 'Wide', goal: 'Learn', sourcePages: [1, 2, 3, 4, 5] },
+      checkpoint: { title: 'Wide', goal: 'Learn', sourcePages: [1, 2, 3, 4, 5, 2] },
       teacherTranscript: 'Taught all five pages.',
       priorKnowledge: { propositions: [], chains: [] },
     })
-    assert.deepEqual(requestedBatches, [[1, 2, 3], [4, 5]])
+    assert.deepEqual(requestedPages, [[1, 2, 3, 4, 5]])
     assert.deepEqual(out.propositions[0].sourcePages, [1, 4])
   } finally {
     globalThis.fetch = savedFetch
   }
 })
 
-test('exact 1.5M serialized corpus includes trailing source without overhead misestimation, and extractTaughtKnowledge isolates batch-local IDs', async () => {
+test('exact 1.5M serialized corpus includes trailing source without overhead misestimation', async () => {
   const docA = makePaper('a', 'Alpha', 'A', 1, [{ id: 'a:1', text: 'X'.repeat(1_000_000), locator: { kind: 'pdf-page', page: 1 } }])
-  // Calculate exact remaining bytes for docB so combined text is <= 1,500,000 exact bytes
   const headerA = '[Page 1 of 2]\n[Source: Alpha · pdf-page]\n'
   const headerB = '[Page 2 of 2]\n[Source: Beta · pdf-page]\n'
   const used = headerA.length + 1_000_000 + 2 + headerB.length
@@ -104,40 +104,6 @@ test('exact 1.5M serialized corpus includes trailing source without overhead mis
   assert.equal(exact.pageCount, 2)
   assert.equal(exact.text.length, 1_500_000)
   assert.equal(exact.omittedSources.length, 0)
-
-  const savedFetch = globalThis.fetch
-  let call = 0
-  globalThis.fetch = async () => {
-    call += 1
-    return new Response(JSON.stringify(call === 1
-      ? {
-        propositions: [
-          { id: 'p1', name: 'Fact One', statement: 'S1', aliases: [], existingId: null, sourcePages: [1] },
-          { id: 'p1_b2', name: 'Fact One Extra', statement: 'S1b', aliases: [], existingId: null, sourcePages: [2] },
-        ],
-        chains: [{ premises: ['p1'], conclusion: 'p1_b2', reason: 'r1', sourcePages: [1] }],
-      }
-      : {
-        propositions: [{ id: 'p1', name: 'Fact Two', statement: 'S2', aliases: [], existingId: null, sourcePages: [4] }],
-        chains: [{ premises: ['p1'], conclusion: 'p1', reason: 'r2', sourcePages: [4] }],
-      },
-    ), { status: 200 })
-  }
-  try {
-    const merged = await extractTaughtKnowledge({
-      paperTitle: 'Paper', pageCount: 5, text: 'x',
-      checkpoint: { title: 'Wide', goal: 'Learn', sourcePages: [1, 2, 3, 4] },
-      teacherTranscript: 'Taught.', priorKnowledge: { propositions: [], chains: [] },
-    })
-    assert.equal(merged.propositions.length, 3)
-    assert.equal(merged.propositions[0].sourcePages.join(','), '1')
-    assert.equal(merged.propositions[2].sourcePages.join(','), '4')
-    assert.equal(new Set(merged.propositions.map(p => p.id)).size, 3)
-    assert.notEqual(merged.chains[0].premises[0], merged.chains[1].premises[0])
-    assert.notEqual(merged.chains[0].conclusion, merged.chains[1].premises[0])
-  } finally {
-    globalThis.fetch = savedFetch
-  }
 })
 
 test('formatCourseJobStage formats human-readable progress labels', () => {

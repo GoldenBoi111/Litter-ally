@@ -6,37 +6,27 @@ import { transformWithOxc } from 'vite'
 const code = (await transformWithOxc(readFileSync(new URL('./pengpt.ts', import.meta.url), 'utf8'), 'pengpt.ts')).code
 const { generatePenInk, isPenHandwritable, penInkTip } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)
 
-test('PenGPT keeps only the latest sketch snapshot and preserves separate handwriting words', async () => {
-  const savedWorker = globalThis.Worker, savedLocation = globalThis.location
-  const posted = []
-  let created = 0
-  globalThis.location = { href: 'http://localhost/' }
-  globalThis.Worker = class {
-    constructor() { created += 1 }
-    terminate() {}
-    postMessage(message) {
-      posted.push(message)
-      queueMicrotask(() => {
-        this.onmessage({ data: { points: new Float32Array([0, 0, 1, 1, 1, 1]) } })
-        this.onmessage({ data: { points: new Float32Array([0, 0, 1, 1, 1, 1, 2, 0, 1]) } })
-        this.onmessage({ data: { done: true } })
-      })
-    }
+test('PenGPT requests strokes from /api/pengpt and caches handwriting by text', async () => {
+  const savedFetch = globalThis.fetch
+  const calls = []
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body) })
+    const ink = JSON.parse(init.body).sketch
+      ? { paths: [[[0, 0], [1, 1], [2, 0]]], width: 2, height: 1 }
+      : { paths: [[[0, 0], [0.5, 0.3]], [[0.7, 0], [1.2, 0.3]]], width: 1.2, height: 0.3 }
+    return new Response(JSON.stringify(ink), { status: 200, headers: { 'content-type': 'application/json' } })
   }
   try {
     const sketch = await generatePenInk('test cat', true)
     assert.equal(sketch.paths.length, 1)
-    assert.equal(sketch.paths[0].length, 3)
     assert.equal(sketch.width, 2)
     const hand = await generatePenInk('test words')
     assert.equal(hand.paths.length, 2)
-    assert.ok(hand.paths[1][0][0] > hand.paths[0].at(-1)[0])
-    assert.ok(hand.height >= 0.29, 'handwriting keeps a stable vertical box height')
-    assert.equal(posted.find(m => m.model === 'hand')?.writer, '')
-    assert.equal(posted.find(m => m.model === 'hand')?.nAtATime, 1)
-    assert.equal(created, 1, 'reuses one persistent worker across inferences')
-    const multiline = await generatePenInk('first\nsecond')
-    assert.ok(multiline.paths[1][0][1] > multiline.paths[0][0][1], 'newline moves subsequent words down')
+    assert.equal(hand.height, 0.3)
+    const cached = await generatePenInk('test words')
+    assert.equal(cached, hand)
+    assert.equal(calls.length, 2)
+    assert.equal(calls[0].url, '/api/pengpt')
     assert.equal(isPenHandwritable('Hot tea flows'), true)
     assert.equal(isPenHandwritable('2x + 3 = 11'), false)
     assert.equal(isPenHandwritable('ΔT = 5°C'), false)
@@ -44,7 +34,7 @@ test('PenGPT keeps only the latest sketch snapshot and preserves separate handwr
     assert.equal(isPenHandwritable('abcdefghijklmnopqrstuvwxyz'), false)
     assert.equal(isPenHandwritable('when i heat'), false)
     assert.deepEqual(penInkTip(hand, 0), hand.paths[0][0])
-  } finally { globalThis.Worker = savedWorker; globalThis.location = savedLocation }
+  } finally { globalThis.fetch = savedFetch }
 })
 
 function zipEntry(name, body) {

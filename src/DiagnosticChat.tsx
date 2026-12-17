@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
+import { Microphone, X } from '@phosphor-icons/react'
 import { AIMD, levelLabel } from './aimd'
 import type { DiagnosticTurn } from './learning'
 import { microphoneErrorMessage } from './micAccess'
 import { DiagnosticVoice } from './diagnosticVoice'
 import { Button } from './components/ui/button'
-import './diagnostic.css'
 
 type Props = {
   title: string
@@ -116,28 +116,27 @@ export function DiagnosticChat({ title, turns, busy, done, level, onLevelChange,
   return (
     <section className="diagnostic-chat" aria-label="Getting to know where you are starting">
       <header className="diagnostic-head">
-        <div>
-          <p className="diagnostic-kicker">Before your lesson</p>
-          <h2>{title}</h2>
-        </div>
-        <Button type="button" variant="ghost" size="sm" className="diagnostic-skip" onClick={onClose}>{done ? 'Close' : 'Skip'}</Button>
+        <h2>{title}</h2>
+        <Button type="button" variant="ghost" size="icon-sm" className="diagnostic-skip" aria-label={done ? 'Close' : 'Skip'} onClick={onClose}>
+          <X size={16} weight="regular" aria-hidden="true" />
+        </Button>
       </header>
 
       <div className="diagnostic-meter">
         <div className="diagnostic-meter-heading">
           <label htmlFor="diagnostic-language-level">Explanation style</label>
-          <output htmlFor="diagnostic-language-level">{levelLabel(level)} · {level}/10</output>
+          <output htmlFor="diagnostic-language-level" className="num">{levelLabel(level)} · {level}/10</output>
         </div>
         <input id="diagnostic-language-level" className="diagnostic-level" type="range" min={AIMD.min} max={AIMD.max} step={1}
           value={level} aria-label="How technical should the explanations be?" aria-valuetext={`${levelLabel(level)}, level ${level} of 10`}
           onChange={event => onLevelChange(Number(event.currentTarget.value))} />
         <div className="diagnostic-meter-endpoints"><span>Plain language</span><span>More technical</span></div>
-        <p className="diagnostic-meter-hint">Set a starting point. The tutor will still adjust as you talk.</p>
+        <p className="diagnostic-meter-hint">Set a starting point. The tutor adjusts as you converse.</p>
       </div>
 
       {done ? (
         <div className="diagnostic-done">
-          <p>Thanks, that gives me a good starting point. I'll explain at the “{levelLabel(level)}” level and adjust as we go.</p>
+          <p>Ready to begin at the “{levelLabel(level)}” register and adapt as you go.</p>
           <Button type="button" className="diagnostic-primary" onClick={onStart} disabled={!planReady}>{planReady ? 'Start the lesson' : 'Finishing your first checkpoint…'}</Button>
         </div>
       ) : (
@@ -146,7 +145,7 @@ export function DiagnosticChat({ title, turns, busy, done, level, onLevelChange,
           <Button type="button" size="icon-lg" className={`diagnostic-mic ${phase === 'listening' ? 'is-listening' : ''}`} disabled={busy || phase === 'transcribing'}
             aria-label={phase === 'listening' || phase === 'connecting' ? 'Stop and send your answer' : 'Answer by voice (or hold the Space bar)'}
             onClick={() => phase === 'listening' || phase === 'connecting' ? stopListening() : void startListening()}>
-            <svg className="diagnostic-mic-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4M9 21h6" /></svg>
+            <Microphone size={20} weight="duotone" aria-hidden="true" />
           </Button>
           <p className="diagnostic-status" role="status">{status}</p>
         </div>

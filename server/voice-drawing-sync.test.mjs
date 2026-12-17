@@ -146,3 +146,33 @@ test('a beat drawing failure keeps error status instead of reverting to listenin
     globalThis.window = savedWindow
   }
 })
+
+test('syncTranscript keeps inline HTTP turns and metadata when returning to voice', () => {
+  let published = []
+  const tutor = new HybridTutor({ onStatus: () => undefined, onTranscript: lines => { published = lines } })
+  tutor.closed = false
+  tutor.respond = async () => undefined
+  tutor.transcripts = [{ role: 'You', text: 'First voice prompt' }, { role: 'Tutor', text: 'First voice reply' }]
+
+  const practiceTurn = {
+    role: 'Tutor',
+    text: 'Inline explanation',
+    citedPages: [3],
+    practice: { question: 'What changed?', hint: 'Rate', originPage: 3 },
+  }
+  const merged = [...tutor.transcripts, { role: 'You', text: 'Inline ask', sourcePage: 3 }, practiceTurn]
+  tutor.syncTranscript(merged)
+  // Calling syncTranscript again must not duplicate turns in tutor.input.
+  tutor.syncTranscript(merged)
+
+  const addedMessages = tutor.input.filter(item => item.type === 'message')
+  assert.deepEqual(addedMessages.map(m => ({ role: m.role, content: m.content })), [
+    { role: 'user', content: 'Inline ask' },
+    { role: 'assistant', content: 'Inline explanation' },
+  ])
+
+  tutor.ask('Voice follow-up')
+  assert.equal(published.length, 5)
+  assert.equal(published[3].practice.originPage, 3)
+  assert.equal(published[4].text, 'Voice follow-up')
+})

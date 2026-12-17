@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 1280px; height: 760px; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    background: #F6F5F1;
+    color: #151513;
+  }
+  .canvas {
+    position: relative; width: 100%; height: 100%;
+    background-image: radial-gradient(#C8C5BA 1.15px, transparent 1.15px);
+    background-size: 22px 22px;
+  }
+  .topbar {
+    position: absolute; top: 18px; left: 20px; right: 20px;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    pointer-events: none;
+  }
+  .brand-pill {
+    pointer-events: auto;
+    display: inline-flex; align-items: center; gap: 8px;
+    background: #FFFFFF; border: 1px solid #D8D5CB; border-radius: 10px;
+    padding: 8px 13px; box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    font-weight: 600; font-size: 14px; letter-spacing: -0.02em;
+  }
+  .brand-pill small { font-weight: 400; color: #757268; margin-left: 4px; }
+  .auth-float {
+    pointer-events: auto;
+    width: 296px; background: #FFFFFF; border: 1px solid #D8D5CB; border-radius: 12px;
+    padding: 16px; box-shadow: 0 8px 28px rgba(20,18,12,0.10);
+  }
+  .auth-float h2 { margin: 0 0 4px; font-size: 15px; font-weight: 600; letter-spacing: -0.02em; }
+  .auth-float p { margin: 0 0 12px; font-size: 12px; color: #6E6B62; line-height: 1.4; }
+  .field { display: block; width: 100%; padding: 8px 10px; margin-bottom: 8px; border: 1px solid #D8D5CB; border-radius: 7px; font-size: 12.5px; background: #FCFBF8; }
+  .btn-primary { width: 100%; padding: 9px; border: 0; border-radius: 7px; background: #151513; color: #FFFFFF; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .btn-link { display: block; text-align: center; margin-top: 8px; font-size: 11.5px; color: #525049; }
+
+  /* Freeform pinned objects on canvas */
+  .doc-card {
+    position: absolute; left: 68px; top: 114px; width: 470px;
+    background: #FFFFFF; border: 1px solid #D2CFC4; border-radius: 10px;
+    padding: 24px 26px; box-shadow: 0 6px 24px rgba(0,0,0,0.06);
+  }
+  .doc-meta { font-family: ui-monospace, monospace; font-size: 11px; color: #7C786E; margin-bottom: 8px; }
+  .doc-card h1 { margin: 0 0 12px; font-family: Georgia, "Newsreader", serif; font-size: 22px; line-height: 1.2; font-weight: 600; color: #151513; }
+  .doc-card p { margin: 0 0 10px; font-family: Georgia, serif; font-size: 14.5px; line-height: 1.62; color: #2D2C28; }
+  .hl { background: #FAF09E; padding: 1px 3px; border-radius: 3px; }
+
+  .tutor-card {
+    position: absolute; left: 604px; top: 185px; width: 325px;
+    background: #FFFDF8; border: 1px solid #D2CFC4; border-radius: 10px;
+    padding: 16px 18px; box-shadow: 0 6px 22px rgba(0,0,0,0.07);
+    transform: rotate(0.6deg);
+  }
+  .tutor-card h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: #151513; }
+  .tutor-card p { margin: 0 0 10px; font-size: 12.5px; line-height: 1.5; color: #36342F; }
+  .cite-row { display: flex; gap: 6px; font-family: ui-monospace, monospace; font-size: 11px; }
+  .cite { background: #EFF4FF; color: #1A4BD8; padding: 3px 7px; border-radius: 5px; border: 1px solid #C9D8FF; }
+
+  .sketch-card {
+    position: absolute; left: 530px; top: 416px; width: 390px; height: 220px;
+    background: #FFFFFF; border: 1px solid #D2CFC4; border-radius: 10px;
+    padding: 14px 16px; box-shadow: 0 6px 22px rgba(0,0,0,0.07);
+    transform: rotate(-0.8deg);
+  }
+  .sketch-label { font-family: ui-monospace, monospace; font-size: 11px; color: #7C786E; }
+
+  .toolbar-bottom {
+    position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+    background: #FFFFFF; border: 1px solid #D8D5CB; border-radius: 12px;
+    padding: 6px 10px; display: flex; gap: 4px; align-items: center;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.08);
+    font-size: 12px; font-weight: 500;
+  }
+  .tool { padding: 6px 11px; border-radius: 7px; color: #4A4841; }
+  .tool.active { background: #151513; color: #FFFFFF; }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <div class="topbar">
+    <div class="brand-pill">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#151513" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 9h10M7 13h7"/><circle cx="17" cy="16" r="2" fill="#E04B2D" stroke="none"/></svg>
+      Litter-ally <small>Workspace</small>
+    </div>
+    <div class="auth-float">
+      <h2>Open your desk</h2>
+      <p>Drop a PDF, lecture video, or link directly onto the board.</p>
+      <input class="field" placeholder="Email address" />
+      <input class="field" placeholder="Password (8+ chars)" type="password" />
+      <button class="btn-primary">Create account</button>
+      <span class="btn-link">Already have an account? <u>Sign in</u></span>
+    </div>
+  </div>
+
+  <!-- Live SVG red thread & hand pen stroke between canvas objects -->
+  <svg style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;" viewBox="0 0 1280 760">
+    <path d="M 526 245 Q 565 290 604 220" fill="none" stroke="#DF4328" stroke-width="2.2" stroke-linecap="round"/>
+    <circle cx="526" cy="245" r="4.5" fill="#DF4328"/>
+    <circle cx="604" cy="220" r="4.5" fill="#DF4328"/>
+    <rect x="539" y="255" width="56" height="20" rx="10" fill="#FFFFFF" stroke="#D8D5CB"/>
+    <text x="567" y="269" text-anchor="middle" font-family="system-ui" font-size="10.5" font-weight="600" fill="#151513">explains</text>
+
+    <path d="M 750 326 Q 748 375 724 416" fill="none" stroke="#DF4328" stroke-width="2.2" stroke-linecap="round"/>
+    <circle cx="750" cy="326" r="4.5" fill="#DF4328"/>
+    <circle cx="724" cy="416" r="4.5" fill="#DF4328"/>
+  </svg>
+
+  <article class="doc-card">
+    <div class="doc-meta">PDF · p. 4 of 14 · Fourier (1822)</div>
+    <h1>On Heat Transfer &amp; Equilibrium in Solids</h1>
+    <p>Local heat flux density <i>q</i> equals the negative product of thermal conductivity <i>k</i> and the temperature gradient across adjacent slices.</p>
+    <p><span class="hl">When a metal spoon rests inside hot tea, free electrons carry kinetic energy along the lattice until net gradient vanishes.</span></p>
+    <p style="color:#6E6B62;font-size:13px;">Click or drag any sentence to question it here or sketch on the canvas.</p>
+  </article>
+
+  <aside class="tutor-card">
+    <h3>Why does temperature equalize?</h3>
+    <p>At equilibrium, forward flux balances backward scattering between neighboring lattice planes—zero net energy moves.</p>
+    <div class="cite-row">
+      <span class="cite">p. 4 § Lattice flux</span>
+      <span class="cite">p. 11 Steady state</span>
+    </div>
+  </aside>
+
+  <section class="sketch-card">
+    <div class="sketch-label">PenGPT Sketch · Thermal gradient to equilibrium</div>
+    <svg width="100%" height="175" viewBox="0 0 360 170">
+      <rect x="24" y="42" width="110" height="84" rx="4" fill="#FFF3E0" stroke="#C74B27" stroke-width="1.8"/>
+      <text x="79" y="80" text-anchor="middle" font-family="Georgia,serif" font-size="13" fill="#151513">Hot tea</text>
+      <text x="79" y="100" text-anchor="middle" font-family="ui-monospace" font-size="11" fill="#C74B27">T₁ = 88°C</text>
+
+      <rect x="226" y="42" width="110" height="84" rx="4" fill="#EFF4FF" stroke="#1E4499" stroke-width="1.8"/>
+      <text x="281" y="80" text-anchor="middle" font-family="Georgia,serif" font-size="13" fill="#151513">Metal handle</text>
+      <text x="281" y="100" text-anchor="middle" font-family="ui-monospace" font-size="11" fill="#1E4499">T₂ = 22°C</text>
+
+      <path d="M 142 82 C 170 68, 192 68, 218 82" fill="none" stroke="#C74B27" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M 211 75 L 220 83 L 209 87" fill="none" stroke="#C74B27" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="180" y="61" text-anchor="middle" font-family="ui-monospace" font-size="10.5" fill="#C74B27">q = -k ∇T</text>
+      <text x="180" y="148" text-anchor="middle" font-family="Georgia,serif" font-style="italic" font-size="12" fill="#5A574E">Flux stops once T₁ = T₂</text>
+    </svg>
+  </section>
+
+  <div class="toolbar-bottom">
+    <span class="tool active">Select</span>
+    <span class="tool">Highlight</span>
+    <span class="tool">Tie string</span>
+    <span class="tool">PenGPT draw</span>
+    <span class="tool" style="color:#C73720;font-weight:600;">Space · Talk</span>
+  </div>
+</div>
+</body>
+</html>

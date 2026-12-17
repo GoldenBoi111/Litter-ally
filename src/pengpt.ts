@@ -1,9 +1,7 @@
 export type PenInk = { paths: number[][][]; width: number; height: number }
 
-let queue = Promise.resolve()
 const cache = new Map<string, Promise<PenInk>>()
 const ready = new Map<string, PenInk>()
-let persistent: { ctor: typeof Worker; worker: Worker } | null = null
 export const readPenInk = (text: string) => ready.get(text)
 
 /** Use PenGPT for clean English prose; keep equations, symbols, acronyms, and long tokens in crisp typed draw font. */
@@ -24,89 +22,29 @@ export function penInkTip(ink: PenInk, fraction: number): [number, number] | nul
   return [points[index][0], points[index][1]]
 }
 
-/** Inference runs serialized over a persistent warm worker so weights stay loaded between labels. */
+/** Runs PenGPT handwriting & sketch inference on the server so clients do not download weights or run neural inference. */
 export function generatePenInk(text: string, sketch = false, onProgress?: (status: string) => void): Promise<PenInk> {
   const key = `${sketch}:${text}`
   const cached = cache.get(key)
   if (cached) return cached
-  const result = queue.then(() => new Promise<PenInk>((resolve, reject) => {
-    const WorkerCtor = globalThis.Worker
-    if (!persistent || persistent.ctor !== WorkerCtor) {
-      persistent?.worker.terminate?.()
-      persistent = { ctor: WorkerCtor, worker: new WorkerCtor('/pengpt/runtime.mjs', { type: 'module' }) }
+  onProgress?.(sketch ? 'Generating PenGPT sketch on server…' : 'Generating PenGPT handwriting on server…')
+  const result = fetch('/api/pengpt', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text, sketch }),
+  }).then(async response => {
+    const payload = await response.json().catch(() => ({})) as Partial<PenInk> & { error?: string }
+    if (!response.ok) throw new Error(payload.error || `The handwriting synthesis service returned HTTP ${response.status}.`)
+    const width = typeof payload.width === 'number' ? payload.width : NaN
+    const height = typeof payload.height === 'number' ? payload.height : NaN
+    if (!Array.isArray(payload.paths) || !payload.paths.length || !Number.isFinite(width) || !Number.isFinite(height)) {
+      throw new Error('PenGPT returned empty or invalid ink.')
     }
-    const { worker } = persistent
-    const words: Float32Array[] = []
-    let lastReport = 0
-    onProgress?.(sketch ? 'Preparing PenGPT sketch…' : 'Preparing PenGPT handwriting…')
-    const timer = setTimeout(() => finish(new Error('PenGPT generation timed out.'), true), 120_000)
-    function finish(error?: Error, dropWorker = false) {
-      clearTimeout(timer)
-      worker.onmessage = null
-      worker.onerror = null
-      if (dropWorker && persistent?.worker === worker) {
-        worker.terminate?.()
-        persistent = null
-      }
-      if (error) { reject(error); return }
-      const paths: number[][][] = []
-      const lineBreaks = new Set<number>()
-      if (!sketch) {
-        let count = 0
-        for (const line of text.split(/\r?\n/)) {
-          const n = line.trim().split(/\s+/).filter(Boolean).length
-          if (n > 0) {
-            if (count > 0) lineBreaks.add(count)
-            count += n
-          }
-        }
-      }
-      let x = 0, y = 0
-      for (const [index, word] of words.entries()) {
-        if (lineBreaks.has(index)) { x = 0; y += 0.34 }
-        let lo = Infinity, hi = -Infinity
-        for (let i = 0; i < word.length; i += 3) { lo = Math.min(lo, word[i]); hi = Math.max(hi, word[i]) }
-        let path: number[][] = []
-        for (let i = 0; i < word.length; i += 3) {
-          if (word[i + 2] === 1) path.push([word[i] - lo + x, word[i + 1] + y])
-          else if (path.length) { paths.push(path); path = [] }
-        }
-        if (path.length) paths.push(path)
-        if (Number.isFinite(hi - lo)) x += hi - lo + 0.125
-      }
-      const points = paths.flat()
-      if (!points.length || points.some(p => !p.every(Number.isFinite))) { reject(new Error('PenGPT returned empty or invalid ink.')); return }
-      const minX = Math.min(...points.map(p => p[0])), maxX = Math.max(...points.map(p => p[0]))
-      const rawMinY = Math.min(...points.map(p => p[1])), rawMaxY = Math.max(...points.map(p => p[1]))
-      const minY = sketch ? rawMinY : Math.min(-0.22, rawMinY)
-      const maxY = sketch ? rawMaxY : Math.max(0.08 + y, rawMaxY)
-      resolve({ paths: paths.map(path => path.map(([px, py]) => [px - minX, py - minY])), width: maxX - minX || 1, height: maxY - minY || 1 })
-    }
-    worker.onerror = event => finish(new Error(event.message || 'PenGPT could not start.'), true)
-    worker.onmessage = ({ data }) => {
-      if (data.error) finish(new Error(data.error), true)
-      else if (data.progress && data.total > 0) {
-        const now = Date.now()
-        if (now - lastReport > 250 || data.got >= data.total) {
-          lastReport = now
-          const pct = Math.min(100, Math.round((data.got / data.total) * 100))
-          onProgress?.(sketch ? `Loading PenGPT drawing weights (${pct}%)…` : `Loading PenGPT handwriting weights (${pct}%)…`)
-        }
-      }
-      // Sketch messages are cumulative snapshots; handwriting messages are separate words.
-      else if (data.points) {
-        if (words.length === 0) onProgress?.(sketch ? 'Generating PenGPT sketch…' : 'Generating PenGPT handwriting…')
-        if (sketch) words[0] = data.points
-        else words.push(data.points)
-      }
-      else if (data.done) finish()
-    }
-    worker.postMessage({ id: 1, file: new URL('/pengpt/pengpt.npz', location.href).href, model: sketch ? 'sketch' : 'hand', ...(sketch ? { words: 'words', draw: 1, tune: { guidance: 2 } } : { writer: '', nAtATime: 1 }), text, temperature: 0, seed: 0 })
-  }))
-  queue = result.then(() => {}, () => {})
+    return { paths: payload.paths, width, height }
+  })
   cache.set(key, result)
   if (!sketch) result.then(ink => { ready.set(text, ink); if (ready.size > 100) ready.delete(ready.keys().next().value!) }, () => {})
-  result.catch(() => cache.delete(key))
+  result.catch(() => { if (cache.get(key) === result) cache.delete(key) })
   if (cache.size > 100) cache.delete(cache.keys().next().value!)
   return result
 }

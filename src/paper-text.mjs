@@ -1,14 +1,31 @@
 const MAX_PAGE_TEXT = 12_000
 
-/** Prefer explicit page references, then passages matching the reader's question. */
-export function questionPages(text, question, pageCount) {
+function questionTermStem(term) {
+  if (term.length < 6) return term
+  return term.replace(/(?:ing|ied|ies|ed|es|ly|s)$/u, '')
+}
+
+/** Prefer explicit page references, then passages matching the reader's question, preserving preferred reader pages. */
+export function questionPages(text, question, pageCount, preferredPages = []) {
   const explicit = [...question.matchAll(/\bpages?\s+(\d+)/gi)].map(match => Number(match[1])).filter(page => page >= 1 && page <= pageCount)
-  const terms = [...new Set(question.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) || [])].filter(term => !['what', 'this', 'that', 'explain', 'please', 'about', 'does', 'with', 'from', 'these', 'could', 'would'].includes(term))
+  const terms = [...new Set(question.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) || [])].filter(term => !['what', 'this', 'that', 'explain', 'please', 'about', 'does', 'with', 'from', 'these', 'could', 'would', 'simple', 'simply', 'words', 'example', 'first', 'understand', 'passage', 'selection'].includes(term))
+  const validPreferred = [...new Set((Array.isArray(preferredPages) ? preferredPages : []).filter(page => Number.isInteger(page) && page >= 1 && page <= pageCount))]
   const ranked = Array.from({ length: pageCount }, (_, index) => {
     const page = index + 1, content = readRawPageBody(text, page, pageCount).toLowerCase()
-    return { page, score: terms.reduce((score, term) => score + (content.includes(term) ? 1 : 0), 0) }
+    const score = terms.reduce((sum, term) => {
+      if (content.includes(term)) return sum + 2
+      const stem = questionTermStem(term)
+      return stem.length >= 4 && stem !== term && content.includes(stem) ? sum + 1 : sum
+    }, 0)
+    return { page, score }
   }).sort((a, b) => b.score - a.score || a.page - b.page)
-  return [...new Set([...explicit, ...ranked.map(item => item.page)])].slice(0, 3)
+  const matched = ranked.filter(item => item.score > 0).map(item => item.page)
+  const fallback = ranked.map(item => item.page)
+  if (!explicit.length && validPreferred.length) {
+    // Keep up to two strongest keyword matches alongside the page the reader is looking at so cross-references and local context both arrive.
+    return [...new Set([...matched.slice(0, 2), ...validPreferred, ...matched, ...fallback])].slice(0, 3)
+  }
+  return [...new Set([...explicit, ...matched, ...validPreferred, ...fallback])].slice(0, 3)
 }
 
 function readRawPageBody(text, pageNumber, pageCount) {

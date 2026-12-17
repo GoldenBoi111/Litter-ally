@@ -148,7 +148,7 @@ function Pie({ data, w, h, shown, seed }: { data: WidgetData; w: number; h: numb
   const circle: Pt[] = Array.from({ length: 49 }, (_, k) => at(-Math.PI / 2 + (k / 48) * Math.PI * 2))
   return (
     <div className="widget-pie">
-      <svg className="widget-pie-chart" width={pieWidth} height={h} viewBox={`0 0 ${pieWidth} ${h}`}>
+      <svg className="widget-pie-chart" width={pieWidth} height={h} viewBox={`0 0 ${pieWidth} ${h}`} aria-hidden="true">
         {wedges.slice(0, visible).map(({ i, from, to }) => {
           const [x1, y1] = at(from), [x2, y2] = at(to)
           return <path key={i} d={`M${cx},${cy} L${x1},${y1} A${r},${r} 0 ${to - from > Math.PI ? 1 : 0} 1 ${x2},${y2} Z`} fill={paint(TINTS[i % TINTS.length])} opacity={0.5} />

@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root {
+    --gap: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans, system-ui, sans-serif);
+    color: var(--foreground);
+    line-height: 1.45;
+  }
+  .board {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .intro {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 10px;
+  }
+  .intro h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+  }
+  .intro span {
+    font-size: 12px;
+    color: var(--muted-foreground);
+    font-family: var(--font-mono, monospace);
+  }
+  .hero-plate {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 16px;
+    align-items: center;
+  }
+  .hero-plate img {
+    width: 100%;
+    height: auto;
+    border-radius: calc(var(--radius) * 0.75);
+    display: block;
+  }
+  .hero-copy h2 {
+    margin: 0 0 6px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .hero-copy p {
+    margin: 0 0 10px;
+    font-size: 13px;
+    color: var(--muted-foreground);
+  }
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tag {
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--foreground);
+    background: var(--secondary);
+  }
+  .directions {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: var(--gap);
+  }
+  .dir-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    display: grid;
+    grid-template-columns: 1.2fr 1fr;
+    gap: 16px;
+    align-items: center;
+  }
+  .dir-card img {
+    width: 100%;
+    height: auto;
+    border-radius: calc(var(--radius) * 0.75);
+    display: block;
+    border: 1px solid var(--border);
+  }
+  .dir-meta h3 {
+    margin: 0 0 4px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .dir-meta .sub {
+    font-size: 12px;
+    color: var(--primary);
+    font-weight: 500;
+    margin-bottom: 8px;
+    display: block;
+  }
+  .dir-meta p {
+    margin: 0 0 10px;
+    font-size: 12.5px;
+    color: var(--muted-foreground);
+  }
+  .swatches {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .swatch {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--font-mono, monospace);
+    font-size: 11px;
+    color: var(--muted-foreground);
+    padding: 3px 6px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+  }
+  .swatch i {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    display: inline-block;
+    border: 1px solid rgba(128,128,128,0.35);
+  }
+  .photos-row {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+  }
+  .photos-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 10px;
+  }
+  .photos-head h3 { margin: 0; font-size: 14px; font-weight: 600; }
+  .photos-head span { font-size: 11.5px; color: var(--muted-foreground); }
+  .photo-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+  .photo-item { margin: 0; }
+  .photo-item img {
+    width: 100%;
+    height: 124px;
+    object-fit: cover;
+    border-radius: 6px;
+    display: block;
+    border: 1px solid var(--border);
+  }
+  .photo-item figcaption {
+    margin-top: 4px;
+    font-size: 11px;
+    color: var(--muted-foreground);
+  }
+  @media (max-width: 600px) {
+    .hero-plate, .dir-card, .photo-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+</head>
+<body>
+  <div class="board">
+    <div class="intro">
+      <h1>Litter-ally Vision Board — Three High-Craft Visual Directions</h1>
+      <span>Choose A, B, C, or mix elements</span>
+    </div>
+
+    <section class="hero-plate">
+      <img src="C:\Users\arunt\.t3\userdata\providers\antigravity\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32\antigravity-acp\brain\d41832f1-3bd6-43f7-900e-fecfd6a641cd\atelier_hero_1797461706021.jpg" alt="Tactile study desk still life with cotton folios, brass pen, and red-thread pinned index cards" />
+      <div class="hero-copy">
+        <h2>Core Brand Soul: The Sunlit Study Desk</h2>
+        <p>Instead of flat concrete grey rectangles, Litter-ally should feel like opening a beloved cotton notebook next to a pinned research board—warm daylight textures, living ink annotations, and tactile card depth.</p>
+        <div class="tags">
+          <span class="tag">Motion spring physics</span>
+          <span class="tag">Tactile paper depth</span>
+          <span class="tag">Live red-string board</span>
+          <span class="tag">Craft.do / Readwise feel</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="directions">
+      <article class="dir-card">
+        <img src="C:\Users\arunt\.t3\userdata\providers\antigravity\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32\antigravity-acp\brain\d41832f1-3bd6-43f7-900e-fecfd6a641cd\direction_a_atelier_ui_refined_1797461733204.jpg" alt="Direction A: Warm Atelier Desk UI mockup" />
+        <div class="dir-meta">
+          <h3>Direction A — Warm Atelier Desk</h3>
+          <span class="sub">Cream Linen · Terracotta Seal · Sage Citations</span>
+          <p>Luminous pure cotton reading sheets elevated with soft warm shadows over cream linen, glassmorphic chrome, yellow highlighter notes, and inline diagrams pinned inside Marginalia.</p>
+          <div class="swatches">
+            <span class="swatch"><i style="background:#FBF7F0"></i>#FBF7F0</span>
+            <span class="swatch"><i style="background:#FFFDF9"></i>#FFFDF9</span>
+            <span class="swatch"><i style="background:#C84B28"></i>#C84B28</span>
+            <span class="swatch"><i style="background:#245B47"></i>#245B47</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="dir-card">
+        <img src="C:\Users\arunt\.t3\userdata\providers\antigravity\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32\antigravity-acp\brain\d41832f1-3bd6-43f7-900e-fecfd6a641cd\direction_b_candlelit_ui_1797461725611.jpg" alt="Direction B: Candlelit Scholar UI mockup" />
+        <div class="dir-meta">
+          <h3>Direction B — Candlelit Scholar</h3>
+          <span class="sub">Espresso Obsidian · Luminous Ivory Page · Brass Glow</span>
+          <p>Linear/Arc quiet dark walnut chrome wrapping an illuminated warm-cream paper manuscript in the center, paired with a frosted glass voice waveform dock and emerald verified steps.</p>
+          <div class="swatches">
+            <span class="swatch"><i style="background:#14110F"></i>#14110F</span>
+            <span class="swatch"><i style="background:#F6F1E6"></i>#F6F1E6</span>
+            <span class="swatch"><i style="background:#E08C3A"></i>#E08C3A</span>
+            <span class="swatch"><i style="background:#3F7A5D"></i>#3F7A5D</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="dir-card">
+        <img src="C:\Users\arunt\.t3\userdata\providers\antigravity\ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32\antigravity-acp\brain\d41832f1-3bd6-43f7-900e-fecfd6a641cd\direction_c_ultramarine_ui_v3_1797461796634.jpg" alt="Direction C: Ultramarine Folio UI mockup" />
+        <div class="dir-meta">
+          <h3>Direction C — Ultramarine &amp; Risograph</h3>
+          <span class="sub">Oatmeal Bone · Prussian Ink · Cobalt &amp; Red String</span>
+          <p>Ruled library cards sitting on a sunlit dot-grid canvas, tied together by real brass-pinned red thread and paired with crisp fountain-pen cobalt accents and embedded data cards.</p>
+          <div class="swatches">
+            <span class="swatch"><i style="background:#F4EFE5"></i>#F4EFE5</span>
+            <span class="swatch"><i style="background:#182542"></i>#182542</span>
+            <span class="swatch"><i style="background:#1E50D0"></i>#1E50D0</span>
+            <span class="swatch"><i style="background:#D4482D"></i>#D4482D</span>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <section class="photos-row">
+      <div class="photos-head">
+        <h3>Curated Real Study &amp; Library Photography (Wikimedia Commons)</h3>
+        <span>Zero AI slop — licensed archival textures</span>
+      </div>
+      <div class="photo-grid">
+        <figure class="photo-item">
+          <img src="C:\Users\arunt\.coord\repos\7a2dd535-201e-4a5c-81fc-1fa8060f2f93\Litter-ally\.hallmark\vision-board\photos\fountain-pen-writing-literacy-1920.jpg" alt="Gold fountain pen nib on paper" />
+          <figcaption>Gold Nib &amp; Ink — Petar Milošević (CC BY-SA 4.0)</figcaption>
+        </figure>
+        <figure class="photo-item">
+          <img src="C:\Users\arunt\.coord\repos\7a2dd535-201e-4a5c-81fc-1fa8060f2f93\Litter-ally\.hallmark\vision-board\photos\statsbiblioteket-l-sesalen-2-1920.jpg" alt="Sunlit timber reading hall" />
+          <figcaption>Timber Reading Hall — Villy Fink Isaksen (CC BY-SA 4.0)</figcaption>
+        </figure>
+        <figure class="photo-item">
+          <img src="C:\Users\arunt\.coord\repos\7a2dd535-201e-4a5c-81fc-1fa8060f2f93\Litter-ally\.hallmark\vision-board\photos\13-11-02-olb-by-ralfr-03-1920.jpg" alt="Wooden library book arches" />
+          <figcaption>Timber Archive Arches — Ralf Roletschek (CC BY 3.0)</figcaption>
+        </figure>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

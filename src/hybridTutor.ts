@@ -3,6 +3,7 @@ import { formatCheckpointBrief, readTeachingBeat, type CheckpointBrief, type Sel
 import { canContinueAfterUnrecognizedInterruption, shouldInterruptOnSpeechStart } from './voice-turn.mjs'
 import { checkApiResponse } from './storage'
 import { openVoiceSocket } from './voiceSocket'
+import type { TranscriptLine } from './readingMode'
 
 export type TutorStatus = 'idle' | 'connecting' | 'listening' | 'speaking' | 'drawing' | 'paused' | 'stopped' | 'error'
 type SpeechRequest = { resolve: (success: boolean) => void; started: number; turn: number; chunks: ArrayBuffer[]; receivedAudio: boolean; onStart?: () => void }
@@ -22,7 +23,7 @@ export type TutorCallbacks = {
   getWhiteboardContext: () => string
   getTeachingState: (beatId: string) => TeachingExecutionState
   onStatus: (status: TutorStatus, detail?: string) => void
-  onTranscript: (lines: Array<{ role: 'Tutor' | 'You'; text: string }>) => void
+  onTranscript: (lines: TranscriptLine[]) => void
   onInterrupt?: () => void
 }
 
@@ -80,7 +81,7 @@ export class HybridTutor {
   private pushToTalkRequest = 0
   private closed = true
   private explainOnBoard = false
-  private transcripts: Array<{ role: 'Tutor' | 'You'; text: string }> = []
+  private transcripts: TranscriptLine[] = []
   private speechQueue: Promise<unknown> = Promise.resolve()
   private lastSpeechFrameAt = 0
   private speechEndedAt = 0
@@ -113,7 +114,7 @@ export class HybridTutor {
     this.bargeIn = options.bargeIn !== false
   }
 
-  async connect(paperTitle: string, brief: CheckpointBrief, savedTranscript: Array<{ role: 'Tutor' | 'You'; text: string }> = []) {
+  async connect(paperTitle: string, brief: CheckpointBrief, savedTranscript: TranscriptLine[] = []) {
     this.close()
     this.closed = false
     this.paused = false
@@ -198,6 +199,22 @@ export class HybridTutor {
 
   get connected() {
     return !this.closed && this.control?.readyState === WebSocket.OPEN
+  }
+
+  syncTranscript(lines: TranscriptLine[]) {
+    const next = lines.slice(-8)
+    const prev = this.transcripts
+    let overlap = Math.min(prev.length, next.length)
+    while (overlap > 0) {
+      const a = prev.slice(prev.length - overlap)
+      const b = next.slice(0, overlap)
+      if (a.every((item, i) => item.role === b[i].role && item.text === b[i].text)) break
+      overlap -= 1
+    }
+    for (const added of next.slice(overlap)) {
+      this.input.push({ type: 'message', role: added.role === 'You' ? 'user' : 'assistant', content: added.text })
+    }
+    this.transcripts = next
   }
 
   ask(message: string, context?: { imageUrl?: string; explainOnBoard?: boolean }) {

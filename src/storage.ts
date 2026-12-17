@@ -1,5 +1,6 @@
 import type { TeachingPlan } from './lessonAgent'
 import type { AnswerReview, LearningStatus } from './learning'
+import type { ReadingDetourOrigin, TranscriptLine } from './readingMode'
 
 /** `status` fields on older nodes are retained on read for IndexedDB compatibility. */
 export type KnowledgeNode = { id: string; concept: string; status?: LearningStatus; updatedAt?: string; sources?: string[] }
@@ -74,7 +75,8 @@ export type ImportedPaper = {
     plan: TeachingPlan
     checkpointIndex: number
     sourceIds?: string[]
-    transcript?: Array<{ role: 'Tutor' | 'You'; text: string }>
+    transcript?: TranscriptLine[]
+    detourOrigin?: ReadingDetourOrigin | null
     pendingJob?: { jobId: string; paperId: string } | null
     omittedSources?: Array<{ id: string; title: string; reason: string }>
   }

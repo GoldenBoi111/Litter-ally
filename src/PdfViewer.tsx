@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { MagnifyingGlassMinus, MagnifyingGlassPlus } from '@phosphor-icons/react'
 import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
 import { Button } from './components/ui/button'
 import { pdfParagraphs } from './pdfSelection.mjs'
-import './pdf-viewer.css'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
@@ -140,6 +140,15 @@ export function PdfViewer({ data, page, onPageChange, onError, onSelect }: { dat
     return () => cancelAnimationFrame(frame)
   }, [document, width])
   useEffect(() => {
+    if (!document || !width || !stage.current || !restored.current || page === lastPage.current) return
+    const host = stage.current
+    const target = host.querySelector<HTMLElement>(`[data-pdf-page="${Math.min(page, document.numPages)}"]`)
+    if (target) {
+      lastPage.current = page
+      host.scrollTop = target.offsetTop - 16
+    }
+  }, [document, width, page])
+  useEffect(() => {
     const host = stage.current
     if (!host || !document) return
     let frame = 0
@@ -156,7 +165,19 @@ export function PdfViewer({ data, page, onPageChange, onError, onSelect }: { dat
     return () => { host.removeEventListener('scroll', scroll); cancelAnimationFrame(frame) }
   }, [document, onPageChange])
   return <section className="pdf-viewer" aria-label="PDF viewer">
-    <div className="pdf-viewer-tools" role="toolbar" aria-label="PDF controls"><span>Page {page}{document ? ` of ${document.numPages}` : ''}</span><div><Button size="sm" variant="ghost" aria-label="Zoom out" disabled={zoom <= 0.75} onClick={() => setZoom(value => Math.max(0.75, value - 0.25))}>-</Button><output aria-label="Zoom level">{Math.round(zoom * 100)}%</output><Button size="sm" variant="ghost" aria-label="Zoom in" disabled={zoom >= 3} onClick={() => setZoom(value => Math.min(3, value + 0.25))}>+</Button><Button size="sm" variant="outline" onClick={() => setZoom(1)}>Fit width</Button></div></div>
+    <div className="pdf-viewer-tools" role="toolbar" aria-label="PDF controls">
+      <span className="num">Page {page}{document ? ` of ${document.numPages}` : ''}</span>
+      <div className="pdf-zoom-group">
+        <Button size="icon-sm" variant="ghost" aria-label="Zoom out" disabled={zoom <= 0.75} onClick={() => setZoom(value => Math.max(0.75, value - 0.25))}>
+          <MagnifyingGlassMinus size={16} weight="regular" aria-hidden="true" />
+        </Button>
+        <output className="num" aria-label="Zoom level">{Math.round(zoom * 100)}%</output>
+        <Button size="icon-sm" variant="ghost" aria-label="Zoom in" disabled={zoom >= 3} onClick={() => setZoom(value => Math.min(3, value + 0.25))}>
+          <MagnifyingGlassPlus size={16} weight="regular" aria-hidden="true" />
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => setZoom(1)}>Fit width</Button>
+      </div>
+    </div>
     <div className="pdf-stage" ref={stage} tabIndex={0} role="region" aria-label="PDF pages" aria-busy={!document && !error}>
       {!document && <p className="pdf-loading" role={error ? 'alert' : 'status'}>{error || 'Opening PDF…'}</p>}
       {document && width > 0 && Array.from({ length: document.numPages }, (_, index) => <PdfSheet key={index + 1} document={document} page={index + 1} width={width} zoom={zoom} ratio={ratio} root={stage.current} onError={onError} onSelect={onSelect} />)}
