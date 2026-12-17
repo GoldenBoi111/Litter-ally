@@ -1,22 +1,25 @@
-# Bookcase → reader → whiteboard
+# From your library to a lesson
 
-The home page is a bookcase of imported material. Projects remain available under **Collections and project boards**, and each collection has its own shelf. Opening a source goes to `/read/:sourceId` or `/projects/:projectId/read/:sourceId`.
+The bookcase keeps imported material together and makes it easy to return to a source. Projects remain available under **Collections and project boards**. Open a source to read it, or open a project to study how its sources connect.
 
-The reader displays PDF pages, text documents, images, and local video/audio. PDFs also expose extracted page text for selecting a passage. Video and audio show the transcript segment matching the playback position. Page and playback positions are saved locally per source.
+![The Litter-ally source library](../public/assets/screens/library.png)
 
-**Explain this on the whiteboard** pauses playback, captures the current video frame when available, and opens the source's existing whiteboard. It places the actual PDF page, captured video frame, or source text there before requesting an explanation. The request includes the page, selected quote, video timestamp, extracted source evidence, and a PNG crop of the placed source. Duplicate effect execution cannot submit the same handoff twice. Failed handoffs expose a retry action.
+## Read beside your tutor
 
-**Back to reading** restores the saved page or media timestamp. Tutoring stays question driven: after explaining this part, it waits for the reader.
+The reader supports PDFs, text documents, images, and local audio or video. PDF pages scroll continuously, and the page indicator follows the visible page. Text on a page can be selected and used as the focus for a question. Audio and video show transcript segments alongside playback. Reading positions are saved locally per source.
 
-Sources with no saved visual representation use their extracted text. Videos without a saved playable recording show their transcript; the original playback cannot be reconstructed from extracted text alone.
+Answers stay focused on the question and retain source references where available. You can ask a question next to the material, choose a suggested prompt, or take a short prerequisite detour. Building an outline is optional; reading mode does not force a course plan.
 
-## Browser verification (2026-12-11)
+![The Litter-ally reader](../public/assets/screens/reader.png)
 
-Checked at 1280×800 and 390×844 using an isolated local account, a two-page PDF, and a short generated video. Verified opening the bookcase and reader, navigating to PDF page 2, handing the actual PDF page and a selected passage to the whiteboard, and returning to page 2. Verified capturing a video at 2.1 seconds, passing transcript segment 2 and a PNG crop into the explanation request, and restoring paused playback at 2.1 seconds. Mobile reader width matched the viewport without horizontal overflow.
+## Explain on the whiteboard
 
-Fixed the reader shell expanding beyond the viewport: the reader now owns vertical scrolling, and changing pages scrolls back to the top while retaining the header.
+Choose **Explain on whiteboard** to carry the current passage into a lesson. When supported, the handoff includes the current PDF page or video frame, selected quote, playback timestamp, and extracted source evidence. The tutor can explain the material with text or voice while drawing on the persistent canvas.
 
-The live explanation service returned an expired API key error. Its error and retry state were verified. Successful-response rendering was checked separately with a labeled browser-side test response; this does not verify live model answers. The production build and nine focused tests passed afterward.
+Choose **Back to reading** to return to the saved page or media position. Each reading answer ends when it has addressed your question, leaving the next step to you.
 
+![A Litter-ally teaching canvas](../public/assets/screens/board.png)
 
-PDF pages scroll continuously in a single document. The page indicator and saved reading position follow the visible page. Only nearby pages render their canvas and text layers, keeping long documents manageable. Selecting a passage pins the question to that passage's page even when the reader scrolls onward. The PDF has no Previous/Next requirement; section navigation remains for non-PDF sources.
+Sources without a stored visual representation use their extracted text. If an audio or video source is no longer playable, its transcript remains available when extraction succeeded.
+
+For the full product direction and current requirements, see the [product specification](product-specification.md) and [product requirements](product-requirements.md). For local installation, start with the [root README](../README.md#run-locally).

@@ -1,74 +1,83 @@
 # Litter-ally
 
-Litter-ally turns your own learning material into a lesson with an AI tutor on a shared whiteboard. It can explain in text or voice, draw as it teaches, and keep the lesson and board ready for the next visit.
+### Bring your material. Ask a question. Learn it on the page or the board.
 
-![Litter-ally landing page with a source and a learner question on the canvas](docs/images/landing.jpg)
+Litter-ally is a learning workspace with an AI tutor. Read your sources, ask grounded questions, and move into a persistent teaching canvas when a worked explanation or voice conversation would help.
 
-The idea came from **The Organic Chemistry Tutor on YouTube**. We liked how a worked explanation unfolds on the board while the teacher talks through each step. We wanted to bring that feeling to the things we study, with our own documents and questions in the lesson.
+<p align="center">
+  <img src="public/images/reading-desk-hero.png" alt="A quiet reading desk prepared for a study session" width="900" />
+</p>
 
-## The learner flow
+<p align="center"><strong>Read closely. Ask freely. Keep your learning in one place.</strong></p>
 
-![Flow diagram from project creation through source import, board connections, three lesson paths, teaching, review, and resume](docs/images/full-flow.svg)
+## See the workspace
 
-### 1. Start a project
+| Your sources | Read and ask | Build on the board |
+| --- | --- | --- |
+| ![Source library with imported study materials](public/assets/screens/library.png) | ![Reader with source material](public/assets/screens/reader.png) | ![Teaching board](public/assets/screens/board.png) |
 
-A project gives one subject or question a home. The Projects page shows your boards and how many sources each contains. Add a name and a learning goal, then open its board.
+## What you can do
 
-![Projects page showing a project card and a board preview](docs/images/projects.jpg)
+- **Bring your own material:** import PDFs, office documents, spreadsheets, text, code, images, audio, video, web pages, and arXiv links. Start with a topic when you do not have a source.
+- **Read with a tutor beside you:** ask about a passage, try a one-tap prompt, or open a prerequisite detour. Answers keep page references where available.
+- **Teach on a shared canvas:** turn a passage into a whiteboard explanation, ask follow-up questions by text or voice, and return to the same lesson later.
+- **Study across a project:** group sources, compare related ideas, or build a guided course from a project's material.
+- **Keep evidence and progress distinct:** source claims stay tied to their material; learner evidence records what you have demonstrated in a lesson.
 
-### 2. Add sources
+```mermaid
+flowchart LR
+  A[Add a source or topic] --> B[Read and ask]
+  B --> C{Choose your next step}
+  C --> D[Keep reading]
+  C --> E[Explain on the board]
+  C --> F[Build a guided outline]
+  E --> G[Ask, listen, draw, resume]
+  F --> G
+```
 
-Add material to the project or bring in something already in your library. Litter-ally accepts PDFs, Word documents, PowerPoint slides, spreadsheets, text, Markdown, CSV, code, images, audio, video, public web pages, and arXiv links. You can also start from a topic.
+## Run locally
 
-The importer extracts text and keeps locations that the tutor can refer back to. Examples include PDF pages, slide numbers, spreadsheet ranges, code lines, image regions, and audio or video timestamps. Images are read with OCR. Audio and video are transcribed, and video can include sampled frames.
+You need **Node.js 24 or newer** and npm. The regular development app runs on Windows, macOS, or Linux.
 
-A source can be marked as **Content** or **Process guide**. Content is something to learn. Process guides, such as a rubric, syllabus, or study plan, shape how the tutor teaches content in the same project.
+```bash
+npm ci
+```
 
-### 3. Explore the project board
+Create a local environment file and add an OpenAI API key for tutor responses:
 
-Sources appear as cards on a shared tldraw board. The project analyzes their summaries and key ideas, then draws links where the sources support, contradict, or extend one another. You can hide a link, restore it later, or open a comparison lesson from it. Double-click a content card to learn from that source.
+```bash
+cp .env.example .env
+```
 
-![Project board with source cards, process guides, and connections](docs/images/project-board.jpg)
+On Windows PowerShell, use `Copy-Item .env.example .env` instead. Put your key in `.env` as `OPENAI_API_KEY=...`, then start the app:
 
-### 4. Choose a lesson path
+```bash
+npm run dev
+```
 
-There are three ways to start teaching from a project:
+Open **http://127.0.0.1:5185**. Vite serves the interface and the Node API listens on port 5186. Press **Ctrl+C** in the terminal to stop both. Without an API key, the interface can open, but AI tutoring requests cannot complete.
 
-- **Source lesson:** learn one content source in depth.
-- **Comparison:** open a connection between two sources and study how their ideas relate.
-- **Project deep dive:** work through the project's content sources as a planned course.
+Optional background research uses Exa when `EXA_API_KEY` is configured. Text chat and reading mode work without local speech services. For the full local voice stack, follow [Hybrid voice setup](docs/hybrid-voice.md); it downloads speech models and has additional hardware and disk requirements.
 
-A topic can also start a lesson without a document. Any source or topic opens directly into reading and Q&A mode so you can ask questions right away, or click **Build reading outline** to generate structured checkpoints around the material and background references (comparison and project deep-dive paths build a guided outline automatically).
+## How it works
 
-### 5. Learn on the canvas
+- **App:** React, TypeScript, Vite, and tldraw, with an Express API.
+- **Tutor:** OpenAI Responses API handles reading answers, lesson planning, teaching, and review. Exa can provide background research when configured.
+- **Reading:** PDF.js renders PDFs; importers extract text and source locations from supported documents and media. OCR and transcription support image, audio, and video sources.
+- **Voice:** optional local speech services provide transcription and speech synthesis; text remains available when voice is not set up.
+- **Storage:** account-scoped records hold source material, projects, lesson canvases, and learning context.
 
-The tutor teaches on a persistent whiteboard. It writes explanations, draws diagrams and arrows, annotates existing material, and can open a relevant page, slide, image, or video moment. When an outside visual would help, it can search Wikimedia Commons through Exa and include the image's credit and license. Outside images are background, not evidence from your source.
+## Guides
 
-You can speak with hold-to-talk, type a question, or interrupt the tutor. The lesson controls include captions, a text conversation, a map of checkpoints, pause, resume, and stop. The tutor can use an interactive widget when one makes the idea easier to test.
+- [Reading and questions](docs/reading-mode.md)
+- [Bookcase, reader, and whiteboard handoff](docs/bookcase-reader.md)
+- [Hybrid voice setup and operations](docs/hybrid-voice.md)
+- [PenGPT handwriting runtime](docs/pengpt.md)
+- [Product specification](docs/product-specification.md)
+- [Product requirements](docs/product-requirements.md)
 
-![Lesson canvas with tutor controls, hold-to-talk, and a developing explanation](docs/images/lesson-canvas.jpg)
+## Limits and data
 
-### 6. Questions, progress, and resume
+Imports are bounded: 25 MB per file, 1.5 million extracted characters, up to 300 PDF pages or sections, and up to 10 minutes of audio or video. OCR and speech recognition can make mistakes; review extracted text when precision matters. Selected source text and relevant lesson context are sent to OpenAI for tutoring. Exa receives search terms for configured research. See [hybrid voice setup](docs/hybrid-voice.md) before exposing a voice-enabled app beyond your own machine.
 
-In reading mode, every explanation ends once it answers your question so you keep control of the pace ([reading mode notes](docs/reading-mode.md)). When you choose to build a guided outline, you can step through checkpoints, trigger adaptive revisions when a topic needs more depth, and update project progress. Lesson plans, canvas state, conversation context, learner evidence, and the cross-source knowledge map are saved with the account so the session can continue later.
-
-The knowledge map tracks source-grounded concepts and their relationships. Learner evidence is stored separately, so an idea appearing in a source does not automatically count as something the learner has mastered.
-
-*The screenshots above come from the November 15, 2026 demo capture. They show that build; some labels and controls may have changed since then.*
-
-## How the app is built
-
-- **Interface:** React, TypeScript, and Vite. tldraw provides the canvas; custom shapes and paper-inspired components give projects and lessons their visual style.
-- **Server:** Node.js and Express handle accounts, imports, lesson requests, project analysis, and per-user storage.
-- **Teaching:** OpenAI Responses API calls support diagnostics, lesson planning, tutor replies, review, and adaptive revisions. Exa (when `EXA_API_KEY` is configured) and open-reference fallback (Wikipedia and arXiv) support background research when the supplied sources need more context.
-- **Source reading:** PDF.js handles PDFs, Tesseract.js handles image OCR, and the import service extracts office files, web pages, text, and code. Local speech services transcribe audio and video.
-- **Visuals:** the tutor can draw directly on the tldraw canvas, use source images, create supported lesson widgets, and request credited Wikimedia Commons images through Exa.
-- **Saved work:** each account has its own source records and files, project data, lesson canvases, learner evidence, and knowledge map. The app uses revision checks to protect updates made from multiple tabs.
-
-## Current boundary
-
-Imports are bounded to keep extraction manageable. Files are limited to 25 MB, extracted text to 1.5 million characters, and PDFs to 300 pages or sections. Audio and video are limited to 10 minutes. OCR and speech recognition can make mistakes, so check the extracted text when accuracy matters.
-
-The tutor's outside research is kept separate from material supplied by the learner. Lesson planning and tutor requests send the selected source text and relevant context to OpenAI. Exa receives search terms for background research or image search. Audio is processed by the configured speech service; transcript text is used by the tutor. Text conversation remains available when voice is unavailable.
-
-Litter-ally is still being built. The [product specification](docs/product-specification.md) describes the full product direction, and the [product requirements](docs/product-requirements.md) track the intended behavior and acceptance criteria.
+Litter-ally is actively evolving. The specification describes the product direction; the requirements describe intended outcomes and do not imply every capability is complete.
