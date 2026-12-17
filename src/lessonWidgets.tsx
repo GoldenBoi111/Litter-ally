@@ -1,3 +1,4 @@
+import { PenTextUtil } from './PenText'
 import { useMemo } from 'react'
 import { HTMLContainer, Rectangle2d, ShapeUtil, T, type TLShape } from 'tldraw'
 import { Paper } from '@/components/ui/paper'
@@ -6,6 +7,7 @@ import { makeRng } from '@/lib/ink/rng'
 import { paint, type PaintKey } from '@/lib/ink/paint'
 import type { PenName, Pt } from '@/lib/ink/types'
 import type { StockName } from '@/lib/ink/paper/stocks'
+import { P5LessonVisualUtil } from './P5LessonVisual'
 import './lessonWidgets.css'
 
 export type WidgetKind = 'table' | 'bar' | 'line' | 'pie' | 'stats' | 'timeline'
@@ -146,7 +148,7 @@ function Pie({ data, w, h, shown, seed }: { data: WidgetData; w: number; h: numb
   const circle: Pt[] = Array.from({ length: 49 }, (_, k) => at(-Math.PI / 2 + (k / 48) * Math.PI * 2))
   return (
     <div className="widget-pie">
-      <svg className="widget-pie-chart" width={pieWidth} height={h} viewBox={`0 0 ${pieWidth} ${h}`}>
+      <svg className="widget-pie-chart" width={pieWidth} height={h} viewBox={`0 0 ${pieWidth} ${h}`} aria-hidden="true">
         {wedges.slice(0, visible).map(({ i, from, to }) => {
           const [x1, y1] = at(from), [x2, y2] = at(to)
           return <path key={i} d={`M${cx},${cy} L${x1},${y1} A${r},${r} 0 ${to - from > Math.PI ? 1 : 0} 1 ${x2},${y2} Z`} fill={paint(TINTS[i % TINTS.length])} opacity={0.5} />
@@ -235,4 +237,4 @@ export class LessonWidgetUtil extends ShapeUtil<LessonWidgetShape> {
   }
 }
 
-export const lessonShapeUtils = [LessonWidgetUtil]
+export const lessonShapeUtils = [PenTextUtil, LessonWidgetUtil, P5LessonVisualUtil]

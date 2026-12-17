@@ -1,17 +1,18 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
+import '@fontsource/hanken-grotesk/500.css'
+import '@fontsource/hanken-grotesk/600.css'
+import '@fontsource/hanken-grotesk/700.css'
+import '@fontsource/newsreader/400.css'
+import '@fontsource/newsreader/400-italic.css'
+import '@fontsource/newsreader/500.css'
+import '@fontsource/ibm-plex-mono/400.css'
+import '@fontsource/ibm-plex-mono/500.css'
+import './tokens.css'
+import './base.css'
+import './almanac.css'
 import { AuthGate } from './AuthGate'
-import '@astryxdesign/core/reset.css'
-import '@astryxdesign/core/astryx.css'
-import './looseleaf.css'
-import './style.css'
-import './intake.css'
-import './desk.css'
-import './looseleaf-theme.css'
-import { InkProvider } from './lib/ink/react'
-import { Theme } from '@astryxdesign/core/theme'
-import { themes, defaultThemeSlug } from './astryx-themes'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode><Theme theme={themes[defaultThemeSlug]} mode="light"><InkProvider><AuthGate /></InkProvider></Theme></React.StrictMode>,
+  <React.StrictMode><AuthGate /></React.StrictMode>,
 )

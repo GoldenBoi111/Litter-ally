@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 1280px; height: 760px; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    background: #E8E7E3;
+    color: #1D1D1F;
+  }
+  .desktop {
+    width: 100%; height: 100%; padding: 24px;
+    display: flex; align-items: stretch; justify-content: center;
+  }
+  .window {
+    width: 100%; height: 100%;
+    background: #FFFFFF;
+    border-radius: 14px;
+    border: 1px solid rgba(0,0,0,0.11);
+    box-shadow: 0 24px 60px rgba(0,0,0,0.12), 0 2px 6px rgba(0,0,0,0.05);
+    display: grid; grid-template-columns: 236px 1fr 310px;
+    overflow: hidden;
+  }
+  .sidebar {
+    background: #F5F5F2; border-right: 1px solid rgba(0,0,0,0.07);
+    padding: 16px 14px; display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .dots { display: flex; gap: 7px; margin-bottom: 18px; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; background: #D7D6D0; }
+  .nav-group { display: flex; flex-direction: column; gap: 2px; margin-bottom: 20px; }
+  .nav-head { font-size: 11px; font-weight: 600; color: #8A8A8E; padding: 4px 8px; }
+  .nav-item {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 7px 10px; border-radius: 7px; font-size: 13px; font-weight: 500; color: #3A3A3C;
+  }
+  .nav-item.active { background: #E4E4DF; color: #1D1D1F; font-weight: 600; }
+  .count { font-size: 11px; color: #8A8A8E; }
+
+  .sidebar-auth {
+    background: #FFFFFF; border: 1px solid rgba(0,0,0,0.08); border-radius: 10px;
+    padding: 12px; font-size: 12px;
+  }
+  .sidebar-auth strong { display: block; margin-bottom: 6px; font-size: 12.5px; }
+  .mini-in { width: 100%; padding: 6px 8px; margin-bottom: 6px; border: 1px solid #DCDCD6; border-radius: 6px; font-size: 11.5px; }
+  .mini-btn { width: 100%; padding: 7px; border: 0; border-radius: 6px; background: #2B5AE8; color: #FFFFFF; font-size: 12px; font-weight: 600; }
+
+  .main-pane {
+    padding: 28px 48px; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .doc-top { font-size: 12px; color: #8A8A8E; display: flex; justify-content: space-between; border-bottom: 1px solid #EFEFED; padding-bottom: 12px; }
+  .doc-body { max-width: 58ch; }
+  .doc-body h1 { margin: 18px 0 12px; font-family: "Iowan Old Style", Georgia, serif; font-size: 29px; font-weight: 600; line-height: 1.18; letter-spacing: -0.02em; }
+  .doc-body p { margin: 0 0 14px; font-family: "Iowan Old Style", Georgia, serif; font-size: 16.5px; line-height: 1.66; color: #2B2B2E; }
+  .mark { background: rgba(255, 214, 70, 0.35); border-bottom: 2px solid #E5B800; padding: 1px 2px; }
+  .doc-footer { font-size: 12px; color: #8A8A8E; border-top: 1px solid #EFEFED; padding-top: 12px; display: flex; justify-content: space-between; }
+
+  .inspector {
+    background: #FAFAFA; border-left: 1px solid rgba(0,0,0,0.07);
+    padding: 18px; display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .ins-title { font-size: 13px; font-weight: 600; margin-bottom: 12px; display: flex; justify-content: space-between; }
+  .note-bubble {
+    background: #FFFFFF; border: 1px solid rgba(0,0,0,0.08); border-radius: 10px;
+    padding: 12px 14px; font-size: 13px; line-height: 1.5; margin-bottom: 10px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  }
+  .note-chip { display: inline-block; font-size: 11px; color: #2B5AE8; background: #EFF4FF; padding: 2px 7px; border-radius: 5px; margin-top: 6px; font-weight: 500; }
+  .ask-bar {
+    background: #FFFFFF; border: 1px solid rgba(0,0,0,0.12); border-radius: 9px;
+    padding: 10px 12px; font-size: 12.5px; color: #8A8A8E;
+  }
+</style>
+</head>
+<body>
+<div class="desktop">
+  <div class="window">
+    <aside class="sidebar">
+      <div>
+        <div class="dots"><span class="dot" style="background:#FF5F57"></span><span class="dot" style="background:#FEBC2E"></span><span class="dot" style="background:#28C840"></span></div>
+        <div class="nav-group">
+          <div class="nav-head">Library</div>
+          <div class="nav-item active"><span>All reading</span><span class="count">4</span></div>
+          <div class="nav-item"><span>Thermodynamics</span><span class="count">2</span></div>
+          <div class="nav-item"><span>Analysis lectures</span><span class="count">2</span></div>
+        </div>
+        <div class="nav-group">
+          <div class="nav-head">Recent notes</div>
+          <div class="nav-item"><span>Heat conduction</span></div>
+          <div class="nav-item"><span>Carnot bound</span></div>
+        </div>
+      </div>
+
+      <div class="sidebar-auth">
+        <strong>Sign in to Litter-ally</strong>
+        <input class="mini-in" placeholder="Email" />
+        <input class="mini-in" placeholder="Password" type="password" />
+        <button class="mini-btn">Start reading</button>
+      </div>
+    </aside>
+
+    <main class="main-pane">
+      <div class="doc-top">
+        <span>On Heat Transfer &amp; Equilibrium</span>
+        <span>Page 4 of 14</span>
+      </div>
+      <div class="doc-body">
+        <h1>Steady-state heat flux in composite solids</h1>
+        <p>Fourier’s law relates the local heat flux vector to the spatial temperature gradient through the conductivity constant <i>k</i>.</p>
+        <p><span class="mark">When a metal spoon rests inside hot tea, lattice collisions conduct thermal energy upward until the entire spoon matches temperature.</span></p>
+        <p>Unlike convective motion across fluid layers, solid conduction exchanges microscopic vibrational energy cleanly across fixed neighboring planes.</p>
+      </div>
+      <div class="doc-footer">
+        <span>Highlight any sentence to ask</span>
+        <span>Cmd+K · Open index</span>
+      </div>
+    </main>
+
+    <aside class="inspector">
+      <div>
+        <div class="ins-title"><span>Margin note</span><span style="color:#8A8A8E;font-weight:400;">p. 4</span></div>
+        <div class="note-bubble">
+          <b>Why does transfer stop?</b><br/>
+          When adjacent atomic layers reach equal average kinetic energy, forward and backward transfers cancel out completely.
+          <div><span class="note-chip">p. 4 Lattice conduction</span></div>
+        </div>
+        <div class="note-bubble" style="background:#FFFBEA;border-color:#F0DFA0;">
+          Need a refresher on gradients before the next equation? <u>Jump to p. 2 →</u>
+        </div>
+      </div>
+      <div class="ask-bar">Ask about page 4…</div>
+    </aside>
+  </div>
+</div>
+</body>
+</html>

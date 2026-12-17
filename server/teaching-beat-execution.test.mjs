@@ -19,6 +19,7 @@ compiled = compiled
   .replace(/from ["']\.\/storage["']/, `from ${JSON.stringify(storageMock)}`)
   .replace(/from ["']\.\/lessonWidgets["']/, `from ${JSON.stringify(widgetsMock)}`)
   .replace(/from ["']\.\/lessonPlacement["']/, `from ${JSON.stringify(placementMock)}`)
+compiled = compiled.replace(/from ["']\.\/pengpt["']/, `from ${JSON.stringify('data:text/javascript,const ink = { paths: [[[0,0],[1,1]]], width: 1, height: 1 }; export const generatePenInk = async () => ink; export const readPenInk = () => ink; export const isPenHandwritable = () => true; export const penInkTip = () => [1, 1]')}`)
 const { applyDiagramPlan, applyTeachingBeat, clearConceptMarks, conceptRegion, getSelectionContext, getSelectionImage, getWhiteboardContext } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 globalThis.requestAnimationFrame ??= callback => setTimeout(callback, 0)
 
@@ -34,31 +35,42 @@ function fakeEditor(initial = []) {
     shapes,
     getCurrentPageShapes: () => [...shapes.values()],
     getShape: id => shapes.get(id),
-    getContainer: () => ({ querySelector: () => null }),
+    getContainer: () => ({ querySelector: () => null, ownerDocument: { fonts: { ready: Promise.resolve() } } }),
+    run: fn => fn(),
     createShape: shape => shapes.set(shape.id, { ...shape }),
     updateShape: update => {
       const current = shapes.get(update.id)
       shapes.set(update.id, { ...current, ...update, props: { ...current?.props, ...update.props }, meta: update.meta ?? current?.meta })
     },
+    deleteShape: id => shapes.delete(id),
     deleteShapes: ids => ids.forEach(id => shapes.delete(typeof id === 'string' ? id : id.id)),
     getShapesPageBounds: ids => ids.length ? { x: 0, y: 0, w: 400, h: 200 } : null,
     zoomToBounds: bounds => { zooms.push(bounds) },
     centerOnPoint: () => undefined,
     getZoomLevel: () => 0.8,
     createBinding: () => undefined,
+    groupShapes: () => undefined,
     zooms,
+    getCurrentTheme: () => ({}),
+    getColorMode: () => 'light',
+    textMeasure: { measureText: text => ({ w: String(text).length * 14, h: 24 }) },
     getViewportPageBounds: () => ({ minX: 0, minY: 0, maxX: 1600, maxY: 900 }),
+    getViewportScreenBounds: () => ({ x: 0, y: 0, w: 1280, h: 800 }),
     getSelectionPageBounds: () => null,
     getShapePageBounds: shape => {
       if (shape.bounds) return shape.bounds
       if (shape.type === 'text') return { x: shape.x, y: shape.y, w: String(shape.props.richText).length * 20, h: 40 }
+      if (shape.type === 'geo') return { x: shape.x, y: shape.y, w: shape.props.w * shape.props.scale, h: shape.props.h * shape.props.scale }
       if (shape.type === 'draw') {
         const points = shape.props.segments[0].points
         return { x: shape.x + Math.min(...points.map(point => point.x)), y: shape.y + Math.min(...points.map(point => point.y)), w: Math.max(...points.map(point => point.x)) - Math.min(...points.map(point => point.x)) + 12, h: Math.max(...points.map(point => point.y)) - Math.min(...points.map(point => point.y)) + 12 }
       }
       return { x: shape.x || 0, y: shape.y || 0, w: 100, h: 100 }
     },
-    getShapeUtil: () => ({ getText: shape => shape.text || '' }),
+    getShapeUtil: () => ({
+      getText: shape => shape.text || '',
+      options: { getDefaultDisplayValues: () => ({ lineHeight: 1.35, fontWeight: 'normal', fontStyle: 'normal', fontFamily: 'sans', fontSize: 24 }) },
+    }),
   }
 }
 
@@ -95,13 +107,13 @@ test('continue placement builds on the previous beat and frames the area before 
   assert.ok(third.originY > first.originY, 'new-section starts a fresh area')
 })
 
-test('keeps new sections beside their source and below occupied drawings', async () => {
-  const source = { id: 'shape:source', type: 'image', meta: { owner: 'source', checkpointId: '2' }, bounds: { x: 4800, y: 220, w: 950, h: 900 } }
+test('keeps new sections beside the source in the tutor column and below occupied drawings', async () => {
+  const source = { id: 'shape:source', type: 'image', meta: { owner: 'source', checkpointId: '2' }, bounds: { x: 0, y: 220, w: 950, h: 900 } }
   const editor = fakeEditor([source])
   const signal = new AbortController().signal
   await applyTeachingBeat(editor, { ...beat(2), actions: [beat(2).actions[0]] }, { lessonId: 'paper', checkpointIndex: 2, signal })
   const first = [...editor.shapes.values()].find(shape => shape.meta?.beatId === 'derive_one')
-  assert.equal(first.meta.originX, 5900, 'tutor starts in the same 2400-pixel column as the source')
+  assert.equal(first.meta.originX, 1100, 'tutor starts in the vertical tutor column beside the source')
   assert.equal(first.meta.originY, 220, 'a typical source does not push the tutor far below')
   await applyTeachingBeat(editor, { ...beat(2), beatId: 'derive_two', actions: [beat(2).actions[0]] }, { lessonId: 'paper', checkpointIndex: 2, signal })
   const second = [...editor.shapes.values()].find(shape => shape.meta?.beatId === 'derive_two')
@@ -230,7 +242,7 @@ test('describes the latest drawing area with local positions and learner marks',
 })
 
 test('a fresh concept starts clear of the work another concept left in its column', async () => {
-  const spilled = { id: 'shape:spilled', type: 'draw', meta: { owner: 'agent', lessonId: 'paper', checkpointId: '0', beatId: 'earlier', originX: 1100, originY: 220 }, bounds: { x: 3400, y: 200, w: 700, h: 400 } }
+  const spilled = { id: 'shape:spilled', type: 'draw', meta: { owner: 'agent', lessonId: 'paper', checkpointId: '0', beatId: 'earlier', originX: 1100, originY: 220 }, bounds: { x: 1150, y: 200, w: 700, h: 400 } }
   const editor = fakeEditor([spilled])
   await applyTeachingBeat(editor, { ...beat(2), actions: [beat(2).actions[0]] }, { lessonId: 'paper', checkpointIndex: 1, signal: new AbortController().signal })
   const fresh = [...editor.shapes.values()].find(shape => shape.meta?.beatId === 'derive_one')
@@ -261,23 +273,28 @@ test('a full drawing area makes the tutor move on instead of piling ink into it'
 test('a labelled arrow grows from tail to head and only then carries its words', async () => {
   const editor = fakeEditor()
   const seen = []
-  const watched = { ...editor, updateShape: update => { seen.push(structuredClone(update)); editor.updateShape(update) } }
+  const created = []
+  const watched = {
+    ...editor,
+    createShape: shape => { created.push(structuredClone(shape)); editor.createShape(shape) },
+    updateShape: update => { seen.push(structuredClone(update)); editor.updateShape(update) },
+  }
   await applyTeachingBeat(watched, {
     beatId: 'api_round_trip', context: 'Show the request.', speech: 'The app asks the server for the list of users.',
     pauseMs: 0, waitForLearner: false, placement: 'new-section', anchorBeatId: '',
     actions: [{ _type: 'arrow', id: 'request', atMs: 0, from: { x: 600, y: 200 }, to: { x: 200, y: 260 }, label: 'GET /users request', color: 'blue', bend: 60, both: false }],
   }, { lessonId: 'paper', checkpointIndex: 0, signal: new AbortController().signal })
   const arrow = [...editor.shapes.values()].find(shape => shape.type === 'arrow')
+  const arrowLabel = editor.getShape('shape:lesson-paper-0-api_round_trip-request-label')
   assert.ok(arrow, 'the connector is a real arrow shape, not a hand-drawn line')
   assert.equal(arrow.props.arrowheadEnd, 'arrow')
   assert.equal(arrow.props.arrowheadStart, 'none')
-  assert.equal(arrow.props.richText, 'GET /users request', 'the finished arrow says what travels along it')
+  assert.equal(arrowLabel?.props.richText, 'GET /users request', 'the finished arrow label says what travels along it')
   assert.deepEqual(arrow.props.end, { x: -400, y: 60 }, 'it points backwards when the source asked it to')
-  assert.equal(arrow.props.bend, 60)
   assert.equal(arrow.meta.actionState, 'complete')
   const growth = seen.filter(update => update.props?.end).map(update => update.props.end.x)
   assert.ok(growth.length > 4 && growth.every((x, index) => index === 0 || x <= growth[index - 1]), 'the shaft grows under the pen')
-  assert.ok(seen.filter(update => update.props?.richText === 'GET /users request').length === 1, 'the label is written once, at the end')
+  assert.equal(created.filter(shape => shape.props?.richText === 'GET /users request').length, 1, 'the label is written once, at the end')
 })
 
 test('arrows attach only to the nearby preceding label and keep their planned targets', async () => {
@@ -339,14 +356,33 @@ test('an arrow target follows a label moved clear of another label', async () =>
 test('diagram connectors start between their nodes rather than at the canvas origin', async () => {
   const editor = fakeEditor()
   const actions = [
-    { _type: 'create', id: 'one', shape: 'rectangle', text: 'one', color: 'blue' },
-    { _type: 'create', id: 'two', shape: 'rectangle', text: 'two', color: 'blue' },
-    { _type: 'create', id: 'three', shape: 'rectangle', text: 'three', color: 'blue' },
+    { _type: 'create', id: 'one', shape: 'rectangle', text: 'one', color: 'blue', group: '' },
+    { _type: 'create', id: 'two', shape: 'rectangle', text: 'two', color: 'blue', group: '' },
+    { _type: 'create', id: 'three', shape: 'rectangle', text: 'three', color: 'blue', group: '' },
     { _type: 'connect', id: 'one_two', fromId: 'one', toId: 'two', label: 'flows', color: 'blue' },
   ]
   await applyDiagramPlan(editor, { actions }, { lessonId: 'paper', checkpointIndex: 0, diagramIndex: 0, diagramKind: 'flow', signal: new AbortController().signal })
+  const one = [...editor.shapes.values()].find(shape => shape.type === 'geo' && shape.meta?.diagramId)
+  const two = [...editor.shapes.values()].filter(shape => shape.type === 'geo' && shape.meta?.diagramId)[1]
+  const oneBounds = editor.getShapePageBounds(one)
+  const twoBounds = editor.getShapePageBounds(two)
   const arrow = [...editor.shapes.values()].find(shape => shape.type === 'arrow')
-  assert.ok(arrow.x > 1000)
-  assert.equal(arrow.props.end.x, 900)
-  assert.equal(arrow.props.end.y, 0)
+  assert.equal(arrow.x, oneBounds.x + oneBounds.w)
+  assert.equal(arrow.y, oneBounds.y + oneBounds.h / 2)
+  assert.equal(arrow.x + arrow.props.end.x, twoBounds.x)
+  assert.equal(arrow.y + arrow.props.end.y, twoBounds.y + twoBounds.h / 2)
+})
+
+
+test('PenGPT sketches become stable native ink and completed retries add no shapes', async () => {
+  const editor = fakeEditor()
+  const input = { ...beat(2), actions: [{ _type: 'sketch', id: 'cat', atMs: 0, x: 20, y: 30, w: 300, h: 200, prompt: 'a cat', color: 'black' }] }
+  const context = { lessonId: 'paper', checkpointIndex: 0, origin: { x: 0, y: 0 }, signal: new AbortController().signal, pace: 0 }
+  await applyTeachingBeat(editor, input, context)
+  const shapes = [...editor.shapes.values()]
+  assert.equal(shapes.length, 1)
+  assert.equal(shapes[0].type, 'draw')
+  assert.equal(shapes[0].meta.actionState, 'complete')
+  await applyTeachingBeat(editor, input, context)
+  assert.equal(editor.shapes.size, 1)
 })

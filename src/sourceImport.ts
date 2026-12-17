@@ -91,78 +91,29 @@ export async function importTextSource(file: File): Promise<Omit<ImportedPaper, 
 export async function importImageSource(file: File): Promise<Omit<ImportedPaper, 'id' | 'importedAt'> | null> {
   if (!file.type.startsWith('image/')) return null
   if (file.size > 25 * 1024 * 1024) throw new Error('This image exceeds the 25 MB import limit.')
-  const { recognizeImage } = await import('./ocr')
-  const segments = await recognizeImage(file)
-  if (!segments.length) throw new Error('Local OCR did not find readable text in this image.')
-  const title = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Untitled image'
-  const material = record(title, file.name, 'image', segments)
-  return { ...material, sourceData: file }
+  const form = new FormData()
+  form.append('file', file)
+  const extracted = await readApiJson<Omit<ImportedPaper, 'id' | 'importedAt'>>(fetch('/api/ingest/image', { method: 'POST', body: form }), 'Server image OCR')
+  return { ...extracted, sourceData: file }
 }
 
 export async function importMediaSource(file: File, onProgress: (message: string) => void): Promise<Omit<ImportedPaper, 'id' | 'importedAt'> | null> {
   const kind = file.type.startsWith('video/') ? 'video' : file.type.startsWith('audio/') ? 'audio' : null
   if (!kind) return null
   if (file.size > 25 * 1024 * 1024) throw new Error('This media file exceeds the 25 MB import limit.')
-  const context = new AudioContext()
-  let decoded: AudioBuffer
-  try { decoded = await context.decodeAudioData(await file.arrayBuffer()) }
-  catch { throw new Error('This media format could not be decoded by the browser. Try an MP3, WAV, M4A, MP4, or WebM file.') }
-  finally { await context.close() }
-  const duration = decoded.duration
-  const chunkSeconds = 30
-  if (!Number.isFinite(duration) || duration < 0.1 || duration > 600) throw new Error('Media transcription is limited to 10 minutes per file.')
-  const segments: SourceSegment[] = []
-  const sourceFrames: Array<{ timeSeconds: number; data: Blob }> = []
-  let video: HTMLVideoElement | undefined
-  let objectUrl: string | undefined
-  if (kind === 'video') {
-    video = document.createElement('video')
-    video.muted = true
-    video.preload = 'auto'
-    objectUrl = URL.createObjectURL(file)
-    video.src = objectUrl
-    await new Promise<void>((resolve, reject) => {
-      video!.onloadedmetadata = () => resolve()
-      video!.onerror = () => reject(new Error('This media format could not be opened in the browser.'))
-    })
-  }
-  try {
-    for (let start = 0; start < duration; start += chunkSeconds) {
-      const end = Math.min(duration, start + chunkSeconds)
-      const count = Math.floor((end - start) * 16_000)
-      if (count < 1_600) continue
-      const pcm = new Float32Array(count)
-      const channels = Array.from({ length: decoded.numberOfChannels }, (_, channel) => decoded.getChannelData(channel))
-      for (let index = 0; index < count; index++) {
-        const src = Math.floor((start + index / 16_000) * decoded.sampleRate)
-        pcm[index] = channels.reduce((sum, samples) => sum + (samples[src] || 0), 0) / channels.length
-      }
-      onProgress(`Transcribing ${Math.floor(start)}–${Math.ceil(end)} seconds locally…`)
-      const result = await readApiJson<{ text?: string }>(fetch('/api/source/transcribe', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: new Blob([pcm]) }), 'Local transcription')
-      const text = typeof result.text === 'string' ? result.text.trim() : ''
-      const frameSeconds = kind === 'video' ? (start + end) / 2 : undefined
-      if (kind === 'video' && video) {
-        video.currentTime = frameSeconds!
-        await new Promise<void>(resolve => { video!.onseeked = () => resolve() })
-        const scale = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight))
-        const canvas = document.createElement('canvas')
-        canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
-        canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
-        canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height)
-        const frame = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85))
-        canvas.width = 0
-        canvas.height = 0
-        if (frame) sourceFrames.push({ timeSeconds: frameSeconds!, data: frame })
-      }
-      if (text) segments.push({
-        id: `${file.name}:time:${start}-${end}`, text,
-        locator: { kind: 'time-range', startSeconds: start, endSeconds: end, ...(frameSeconds === undefined ? {} : { frameSeconds }) },
-      })
-    }
-  } finally {
-    if (objectUrl) URL.revokeObjectURL(objectUrl)
-  }
-  if (!segments.length) throw new Error('Local Whisper did not find speech in this file.')
-  const title = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Untitled recording'
-  return { ...record(title, file.name, kind, segments), sourceData: file, ...(sourceFrames.length ? { sourceFrames } : {}) }
+  onProgress('Decoding and transcribing media on the server…')
+  const form = new FormData()
+  form.append('file', file)
+  const response = await readApiJson<Omit<ImportedPaper, 'id' | 'importedAt'> & { frames?: Array<{ timeSeconds: number; mimeType: string; data: string }> }>(
+    fetch('/api/ingest/media', { method: 'POST', body: form }),
+    'Server media transcription',
+  )
+  const { frames = [], ...material } = response
+  const sourceFrames = frames.map(frame => {
+    const binary = atob(frame.data)
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+    return { timeSeconds: frame.timeSeconds, data: new Blob([bytes], { type: frame.mimeType || 'image/jpeg' }) }
+  })
+  return { ...material, sourceData: file, ...(sourceFrames.length ? { sourceFrames } : {}) }
 }

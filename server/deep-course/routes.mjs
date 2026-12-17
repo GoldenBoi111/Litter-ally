@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import express from 'express'
 import { getCurrentRunTree, traceable } from 'langsmith/traceable'
 import { mergeRevisedTeachingPlan, validateTeachingPlan } from '../lesson-plan.mjs'
-import { createFirstCheckpoint, diagnoseTurn, openingDiagnosticQuestion, runDeepPlan } from './engine.mjs'
-import { Workspace, defaultProjectId, paths, sourceId } from './workspace.mjs'
+import { FAST_PATH_MAX_CHARS, createFirstCheckpoint, diagnoseTurn, openingDiagnosticQuestion, runDeepPlan } from './engine.mjs'
+import { Workspace, defaultProjectId, paths, planCacheKey, sourceId } from './workspace.mjs'
 
 const MAX_PAGES = 300
 const MAX_TEXT_CHARS = 1_500_000
@@ -34,6 +34,7 @@ function parseRequest(body) {
     goal: typeof body?.learningGoal === 'string' ? body.learningGoal.trim().slice(0, 1000) : '',
     sourceKind: SOURCE_KINDS.includes(body?.sourceKind) ? body.sourceKind : 'text',
     languageLevel: Number.isInteger(body?.languageLevel) && body.languageLevel >= 1 && body.languageLevel <= 10 ? body.languageLevel : undefined,
+    force: body?.force === true,
   }
 }
 
@@ -47,17 +48,19 @@ export function createCourseRouter({ openAIKey, model, readerModel, dataDir, exa
   const router = express.Router()
   const jobs = new Map()
 
-  function startJob({ userId, workspace, request, sid }) {
-    // One background job per learner, project and source at a time.
+  function startJob({ userId, workspace, request, sid, cid, checkpoint1 }) {
+    // One background job per learner, project, source, goal, sourceKind, level and checkpoint snapshot at a time.
+    const cacheSignature = cid
+    const checkpointHash = sourceId(JSON.stringify(checkpoint1 || null))
     for (const [id, job] of jobs) {
-      if (job.userId === userId && job.projectId === workspace.projectId && job.sid === sid && job.status === 'running') return id
+      if (!request.force && job.userId === userId && job.projectId === workspace.projectId && job.cacheSignature === cacheSignature && job.checkpointHash === checkpointHash && job.status === 'running') return id
     }
     const id = randomUUID()
-    const job = { id, userId, projectId: workspace.projectId, sid, status: 'running', stage: 'starting', detail: null, plan: null, error: '', stats: null, startedAt: Date.now() }
+    const job = { id, userId, projectId: workspace.projectId, sid, cid, cacheSignature, checkpointHash, status: 'running', stage: 'starting', detail: null, plan: null, error: '', stats: null, startedAt: Date.now() }
     jobs.set(id, job)
     const run = traceable(async () => {
       const result = await engine.runDeepPlan({
-        apiKey: openAIKey(), model, readerModel, ...request, workspace, exaApiKey: exaApiKey(), exaBudget,
+        apiKey: openAIKey(), model, readerModel, ...request, reusePlan: !request.force, cid, jobId: id, checkpoint1, workspace, exaApiKey: exaApiKey(), exaBudget,
         onProgress: (stage, detail) => { job.stage = stage; job.detail = detail ?? null },
       })
       tagRun({ escalation_triggered: Boolean(result.stats?.escalationTriggered) })
@@ -89,19 +92,25 @@ export function createCourseRouter({ openAIKey, model, readerModel, dataDir, exa
     try {
       const workspace = new Workspace({ dataDir, userId: req.user.id, projectId: request.projectId })
       const sid = sourceId(request.text)
-      // Same source, already planned once: checkpoint 1 comes from the workspace with no model call.
+      const cid = planCacheKey({ sid, goal: request.goal, languageLevel: request.languageLevel ?? null, sourceKind: request.sourceKind, pageCount: request.pageCount })
+      // Store and check each checkpoint 1 + metadata keyed by source, goal, language level, sourceKind and pageCount.
       let plan = null
-      const saved = await workspace.readJson(paths.checkpoint1(sid))
-      try { plan = saved ? validateTeachingPlan(saved, request.pageCount) : null } catch { plan = null }
+      const saved = request.force ? null : await workspace.readJson(paths.checkpoint1(sid, cid))
+      const savedMeta = request.force ? null : await workspace.readJson(paths.planMeta(sid, cid))
+      const cacheMatches = Boolean(saved) && (!savedMeta || (savedMeta.goal === request.goal && savedMeta.languageLevel === (request.languageLevel ?? null) && (savedMeta.sourceKind || 'text') === request.sourceKind && (savedMeta.pageCount === undefined || savedMeta.pageCount === request.pageCount)))
+      if (cacheMatches) {
+        try { plan = validateTeachingPlan(saved, request.pageCount) } catch { plan = null }
+      }
+      const reused = Boolean(plan)
       if (!plan) {
-        plan = await traceable(() => engine.createFirstCheckpoint({ apiKey: openAIKey(), model, ...request, workspace }), {
+        plan = await traceable(() => engine.createFirstCheckpoint({ apiKey: openAIKey(), model, ...request, exaApiKey: exaApiKey(), workspace, cid }), {
           name: 'fast-path', tags: ['fast_path'], metadata: { project_id: request.projectId, source_id: sid, lane: 'fast_path' },
         })()
-        // The planner bridges from this file, so it is saved before the background job starts.
-        await workspace.write(paths.checkpoint1(sid), plan)
+        await workspace.write(paths.checkpoint1(sid, cid), plan)
       }
-      const jobId = startJob({ userId: String(req.user.id), workspace, request, sid })
-      res.json({ plan, jobId, projectId: request.projectId, cached: Boolean(saved && plan === saved) })
+      const needsBackground = request.pageCount > 1 || request.sourceKind === 'topic' || request.text.length > FAST_PATH_MAX_CHARS
+      const jobId = needsBackground ? startJob({ userId: String(req.user.id), workspace, request, sid, cid, checkpoint1: plan }) : null
+      res.json({ plan, jobId, projectId: request.projectId, cached: reused })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'The first checkpoint could not be planned.'
       res.status(/OPENAI_API_KEY/.test(message) ? 503 : /timed out|abort/i.test(message) ? 504 : 502).json({ error: message })
@@ -135,9 +144,9 @@ export function createCourseRouter({ openAIKey, model, readerModel, dataDir, exa
     if (!Number.isInteger(level) || level < 1 || level > 10) return res.status(400).json({ error: 'A language level from 1 to 10 is required.' })
     try {
       const workspace = new Workspace({ dataDir, userId: job.userId, projectId: job.projectId })
-      const record = (await workspace.readJson(paths.learner())) || {}
-      await workspace.write(paths.learner(), { ...record, updatedAt: new Date().toISOString(), languageLevel: level, diagnosticSummary: summary })
-      res.json({ ok: true, plannerStillRunning: job.status === 'running' })
+      const jobRecord = (await workspace.readJson(paths.jobLearner(job.id))) || {}
+      await workspace.write(paths.jobLearner(job.id), { ...jobRecord, updatedAt: new Date().toISOString(), languageLevel: level, diagnosticSummary: summary })
+      res.json({ ok: true, plannerStillRunning: job.status === 'running', diagnosticConsumed: Boolean(job.stats?.diagnosticConsumed) })
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'The learner record could not be updated.' })
     }

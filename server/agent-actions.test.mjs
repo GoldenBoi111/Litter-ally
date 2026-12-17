@@ -4,9 +4,9 @@ import { diagramPlanSchema, generateValidatedDiagram, validateDiagramPlan, valid
 
 const valid = {
   actions: [
-    { _type: 'create', id: 'input', shape: 'box', text: 'Input', color: 'blue' },
-    { _type: 'create', id: 'process', shape: 'box', text: 'Process', color: 'grey' },
-    { _type: 'create', id: 'output', shape: 'ellipse', text: 'Output', color: 'green' },
+    { _type: 'create', id: 'input', shape: 'box', text: 'Input', color: 'blue', group: '' },
+    { _type: 'create', id: 'process', shape: 'box', text: 'Process', color: 'grey', group: '' },
+    { _type: 'create', id: 'output', shape: 'ellipse', text: 'Output', color: 'green', group: '' },
     { _type: 'connect', id: 'flow', fromId: 'input', toId: 'process', label: 'transforms', color: 'grey' },
     { _type: 'connect', id: 'result', fromId: 'process', toId: 'output', label: 'produces', color: 'grey' },
   ],
@@ -58,6 +58,7 @@ test('gives every strict diagram action discriminator an explicit JSON Schema ty
     { type: 'string', const: 'connect' },
     { type: 'string', const: 'stroke' },
     { type: 'string', const: 'text' },
+    { type: 'string', const: 'arrow' },
   ])
 })
 
@@ -135,4 +136,13 @@ test('rejects widgets whose data does not match their kind or leaves the drawing
   assert.throws(() => validateTeachingBeat(widgetBeat({ kind: 'timeline', rows: [['1905', 'one', 'extra'], ['1915', 'two']] })), /timeline widget/)
   assert.throws(() => validateTeachingBeat(widgetBeat({ kind: 'table', labels: ['a'], rows: [['x']], x: 900 })), /table widget/)
   assert.throws(() => validateTeachingBeat(widgetBeat({ kind: 'chart', labels: ['a'] })), /chart widget/)
+})
+
+
+test('PenGPT sketches validate their prompt and reserved board bounds', () => {
+  const sketch = { _type: 'sketch', id: 'cat', atMs: 0, x: 20, y: 30, w: 300, h: 200, prompt: 'a cat', color: 'black' }
+  assert.equal(validateTeachingBeat({ ...validBeat, actions: [sketch] }).actions[0], sketch)
+  for (const bad of [{ prompt: '' }, { w: NaN }, { x: 1100 }, { h: -1 }, { color: 'invalid' }]) {
+    assert.throws(() => validateTeachingBeat({ ...validBeat, actions: [{ ...sketch, ...bad }] }), /invalid PenGPT sketch/)
+  }
 })

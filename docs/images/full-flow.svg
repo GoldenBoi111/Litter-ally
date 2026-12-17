@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 740" role="img" aria-labelledby="title desc">
+  <title id="title">Litter-ally learner flow</title>
+  <desc id="desc">Create a project, add sources, explore the connected project board, choose one of three lesson paths, learn with the tutor, and return to saved progress.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 10 5 0 10z" fill="#35529a"/></marker>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="5" stdDeviation="5" flood-color="#28324a" flood-opacity=".12"/></filter>
+    <style>
+      text{font-family:Arial,sans-serif;fill:#292923}
+      .eyebrow{font-size:13px;font-weight:700;letter-spacing:1.6px;fill:#536b9c}
+      .heading{font-size:25px;font-weight:700}
+      .body{font-size:16px;fill:#5e625d}
+      .small{font-size:14px;fill:#62655e}
+      .stage{fill:#fffefa;stroke:#b9b8ad;stroke-width:2}
+      .step{font-size:14px;font-weight:700;fill:#35529a}
+      .route{fill:none;stroke:#35529a;stroke-width:3;marker-end:url(#arrow)}
+    </style>
+  </defs>
+  <rect width="1440" height="740" rx="24" fill="#e6eee4"/>
+  <text x="64" y="64" class="eyebrow">FROM YOUR MATERIAL TO A LESSON YOU CAN RETURN TO</text>
+  <text x="64" y="110" class="heading" style="font-size:34px">One project. A connected board. A lesson that keeps its place.</text>
+
+  <g filter="url(#shadow)">
+    <rect class="stage" x="64" y="150" width="250" height="160" rx="14"/>
+    <rect class="stage" x="360" y="150" width="250" height="160" rx="14"/>
+    <rect class="stage" x="656" y="150" width="250" height="160" rx="14"/>
+    <rect class="stage" x="952" y="150" width="424" height="160" rx="14"/>
+    <rect x="64" y="390" width="350" height="76" rx="14" fill="#fffefa" stroke="#b9b8ad" stroke-width="2"/>
+    <rect x="64" y="486" width="350" height="76" rx="14" fill="#f6e69b" stroke="#b9b8ad" stroke-width="2"/>
+    <rect x="64" y="582" width="350" height="76" rx="14" fill="#d9e8c8" stroke="#b9b8ad" stroke-width="2"/>
+    <rect class="stage" x="520" y="390" width="400" height="250" rx="14"/>
+    <rect class="stage" x="1000" y="455" width="376" height="120" rx="14"/>
+  </g>
+
+  <path class="route" d="M314 230h36"/>
+  <path class="route" d="M610 230h36"/>
+  <path class="route" d="M906 230h36"/>
+  <path d="M1164 310v40H40v255" fill="none" stroke="#8d927e" stroke-width="2" stroke-dasharray="6 6"/>
+  <path class="route" d="M40 428h16"/>
+  <path class="route" d="M40 524h16"/>
+  <path class="route" d="M40 620h16"/>
+  <path class="route" d="M414 428h98"/>
+  <path class="route" d="M414 524h98"/>
+  <path class="route" d="M414 620h98"/>
+  <path class="route" d="M920 524h72"/>
+
+  <text x="88" y="188" class="step">01 · PROJECTS</text>
+  <text x="88" y="230" class="heading">Pick a question</text>
+  <text x="88" y="262" class="body">Keep each subject in its own</text>
+  <text x="88" y="285" class="body">project and board.</text>
+
+  <text x="384" y="188" class="step">02 · SOURCES</text>
+  <text x="384" y="230" class="heading">Add material</text>
+  <text x="384" y="262" class="body">Documents, web pages, images,</text>
+  <text x="384" y="285" class="body">audio, video, or a topic.</text>
+
+  <text x="680" y="188" class="step">03 · PROJECT BOARD</text>
+  <text x="680" y="230" class="heading">Connected ideas</text>
+  <text x="680" y="262" class="body">Content and process guides share</text>
+  <text x="680" y="285" class="body">a board with source links.</text>
+
+  <text x="976" y="188" class="step">04 · CHOOSE A LESSON PATH</text>
+  <text x="976" y="230" class="heading">Choose a lesson path</text>
+  <text x="976" y="262" class="body">Pick one source, compare connected sources,</text>
+  <text x="976" y="285" class="body">or take a deep dive through the project.</text>
+
+  <text x="88" y="418" class="step">A · SOURCE LESSON</text>
+  <text x="88" y="446" class="small">Learn one source in depth.</text>
+  <text x="88" y="514" class="step">B · COMPARISON</text>
+  <text x="88" y="542" class="small">Study how two sources relate.</text>
+  <text x="88" y="610" class="step">C · PROJECT DEEP DIVE</text>
+  <text x="88" y="638" class="small">Work through the project's content.</text>
+
+  <text x="552" y="432" class="step">05 · TEACH TOGETHER</text>
+  <text x="552" y="474" class="heading">Talk, ask, and draw</text>
+  <text x="552" y="506" class="body">The tutor explains on a persistent canvas,</text>
+  <text x="552" y="529" class="body">answers questions in context, and can use</text>
+  <text x="552" y="552" class="body">diagrams, source annotations, and widgets.</text>
+
+  <text x="1032" y="493" class="step">06 · REVIEW AND RESUME</text>
+  <text x="1032" y="531" class="body">Check understanding, save progress,</text>
+  <text x="1032" y="554" class="body">and continue the lesson later.</text>
+</svg>

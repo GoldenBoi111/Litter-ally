@@ -70,16 +70,20 @@ export async function synthesizeProject(project: Project, sources: ImportedPaper
   } })
 }
 
-export function projectSynthesisKey(project: Project) {
-  const sourceIds = JSON.stringify(project.sourceIds)
-  if (project.synthesis && project.synthesisFor && project.synthesisFor !== sourceIds) {
-    try {
-      const cached = JSON.parse(project.synthesisFor)
-      const cachedIds = cached[0] === 'v2' ? cached[2].map(([id]: [string]) => id) : cached.map(([id]: [string]) => id)
-      if (JSON.stringify(cachedIds) === sourceIds) return project.synthesisFor
-    } catch {}
-  }
-  return sourceIds
+export function projectSynthesisKey(project: Project, papers?: ImportedPaper[]) {
+  const byId = new Map((papers || []).map(p => [p.id, p]))
+  const contentIds = papers
+    ? project.sourceIds.filter(id => {
+      const source = byId.get(id)
+      return Boolean(source && source.documentRole !== 'process')
+    })
+    : project.sourceIds
+  const signature = contentIds.map(id => {
+    const summary = project.summaries[id]
+    const source = byId.get(id)
+    return [id, source?.title || '', summary?.summary || '', summary?.keyIdeas || []]
+  })
+  return JSON.stringify(['v3', project.name.trim(), signature])
 }
 
 export const COMPARE_GOAL = (a: string, b: string) =>

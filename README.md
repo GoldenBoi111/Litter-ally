@@ -1,63 +1,83 @@
-# AI Learning Canvas / Litter-ally
+# Litter-ally
 
-AI Learning Canvas is the product direction for Litter-ally: a personal AI teacher that thinks, explains, and draws alongside you on a persistent whiteboard. The current app is a local-first learning workspace that turns supplied materials into guided lessons on a resumable tldraw canvas. It currently imports PDFs, text, web pages, images, audio/video, slides, spreadsheets, and code.
+### Bring your material. Ask a question. Learn it on the page or the board.
 
-[Read the canonical product specification](docs/product-specification.md) and the current [product requirements](docs/product-requirements.md). They describe the intended teaching experience; the implementation and deployment limits below describe what this repository currently supports.
+Litter-ally is a learning workspace with an AI tutor. Read your sources, ask grounded questions, and move into a persistent teaching canvas when a worked explanation or voice conversation would help.
+
+<p align="center">
+  <img src="public/images/reading-desk-hero.png" alt="A quiet reading desk prepared for a study session" width="900" />
+</p>
+
+<p align="center"><strong>Read closely. Ask freely. Keep your learning in one place.</strong></p>
+
+## See the workspace
+
+| Your sources | Read and ask | Build on the board |
+| --- | --- | --- |
+| ![Source library with imported study materials](public/assets/screens/library.png) | ![Reader with source material](public/assets/screens/reader.png) | ![Teaching board](public/assets/screens/board.png) |
+
+## What you can do
+
+- **Bring your own material:** import PDFs, office documents, spreadsheets, text, code, images, audio, video, web pages, and arXiv links. Start with a topic when you do not have a source.
+- **Read with a tutor beside you:** ask about a passage, try a one-tap prompt, or open a prerequisite detour. Answers keep page references where available.
+- **Teach on a shared canvas:** turn a passage into a whiteboard explanation, ask follow-up questions by text or voice, and return to the same lesson later.
+- **Study across a project:** group sources, compare related ideas, or build a guided course from a project's material.
+- **Keep evidence and progress distinct:** source claims stay tied to their material; learner evidence records what you have demonstrated in a lesson.
+
+```mermaid
+flowchart LR
+  A[Add a source or topic] --> B[Read and ask]
+  B --> C{Choose your next step}
+  C --> D[Keep reading]
+  C --> E[Explain on the board]
+  C --> F[Build a guided outline]
+  E --> G[Ask, listen, draw, resume]
+  F --> G
+```
 
 ## Run locally
 
-```powershell
-npm install
-./scripts/setup-voice.ps1
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-npm run app:local
+You need **Node.js 24 or newer** and npm. The regular development app runs on Windows, macOS, or Linux.
+
+```bash
+npm ci
 ```
 
-Set `OPENAI_API_KEY` in `.env` before building a teaching plan or starting the hybrid voice tutor. Set `EXA_API_KEY` to enable the DeepAgent's backend-owned reputable-source search for missing background. `app:local` starts local Qwen and the persistent Whisper host, chooses an available API port starting at `5186`, and runs the app (Vite starts at `5185` or the next open port); Ctrl+C stops the managed services. `npm run dev` remains available when you want to run the app without managing local voice services.
+Create a local environment file and add an OpenAI API key for tutor responses:
 
-Copy your OpenAI project key into the existing local `.env` file before generating a plan:
-
-```dotenv
-OPENAI_API_KEY=your_project_key_here
-EXA_API_KEY=your_exa_key_here
-OPENAI_MODEL=gpt-6-luna
-OPENAI_TEXT_MODEL=gpt-6-luna
-LOCAL_STT_PROVIDER=parakeet
-LOCAL_STT_MODEL=nemo-parakeet-tdt-0.6b-v2
-LOCAL_VAD_PROVIDER=silero
-LOCAL_TTS_PROVIDER=audiocpp
-LOCAL_TTS_MODEL=qwen3-custom
-LOCAL_TTS_VOICE=Aiden
-VOICE_RTC_URL=http://127.0.0.1:8190
-VOICE_STREAMING=true
-VOICE_BARGE_IN=true
+```bash
+cp .env.example .env
 ```
 
-Restart `npm run dev` after changing `.env`. The key is read only by the local Node server and `.env` is ignored by Git.
+On Windows PowerShell, use `Copy-Item .env.example .env` instead. Put your key in `.env` as `OPENAI_API_KEY=...`, then start the app:
 
-## Accounts and saved files
+```bash
+npm run dev
+```
 
-Create an account on the sign-in screen. Passwords are stored as salted scrypt hashes, and sessions use an HttpOnly, SameSite=Lax cookie that lasts 30 days. Every `/api` route except `/api/health` requires a signed-in user.
+Open **http://127.0.0.1:5185**. Vite serves the interface and the Node API listens on port 5186. Press **Ctrl+C** in the terminal to stop both. Without an API key, the interface can open, but AI tutoring requests cannot complete.
 
-Each account's sources, files, learning map, board and lesson canvases are saved on disk under `data/users/<user id>/` (set `LITTERALLY_DATA_DIR` to move it). Writes go to a temp file and are renamed into place, so a crash never leaves a half-written file. Learning updates carry revision numbers, so two tabs can't overwrite each other's progress. The server sweeps stale temp files, orphaned files and canvases of deleted sources at startup and every 6 hours. `data/` is ignored by Git; back it up to keep your library.
+Optional background research uses Exa when `EXA_API_KEY` is configured. Text chat and reading mode work without local speech services. For the full local voice stack, follow [Hybrid voice setup](docs/hybrid-voice.md); it downloads speech models and has additional hardware and disk requirements.
 
-Sources saved in the browser before accounts existed move into the first empty account that signs in on that browser. The browser copy is left in place, but lesson drawings made before the move stay in the browser and are not copied.
+## How it works
 
-## Import and explore
+- **App:** React, TypeScript, Vite, and tldraw, with an Express API.
+- **Tutor:** OpenAI Responses API handles reading answers, lesson planning, teaching, and review. Exa can provide background research when configured.
+- **Reading:** PDF.js renders PDFs; importers extract text and source locations from supported documents and media. OCR and transcription support image, audio, and video sources.
+- **Voice:** optional local speech services provide transcription and speech synthesis; text remains available when voice is not set up.
+- **Storage:** account-scoped records hold source material, projects, lesson canvases, and learning context.
 
-- Import PDFs, plain text, Markdown, CSV, code files, Word documents, PowerPoint slides, Excel workbooks, images, audio, video, or public HTTPS web pages. arXiv abstract and PDF links are supported.
-- Text, code, CSV, and web pages are split into bounded, source-addressable segments. Images use local OCR. Audio/video are transcribed with local Whisper; video also retains sampled frames. PPTX and XLSX text is parsed locally by the app server; formulas and macros are never executed.
-- Each source is stored separately in the local library. Select one source and optionally include others for a combined lesson, then set a goal, answer the short diagnostic, and follow the dependency-ordered checkpoints. Combined lessons keep each citation linked to its original source segment. A weak answer triggers a repair and revises the remaining route; clear answers keep the route.
-- Answer reviews and retrieval-practice attempts are kept in a separate, dated learner profile. The knowledge graph stores source-grounded propositions and reasoning chains; it does not store learner mastery as a graph fact.
-- Source locators preserve PDF pages, text/web sections, image regions, audio/video time ranges, slide numbers, spreadsheet ranges, and code line ranges. The canvas and tutor open the relevant source location where the adapter supports it.
-- Local library and learner records use browser IndexedDB. PDFs and remote imports are limited to 25 MB, 300 pages/sections, and 1.5 million extracted characters. Text and office extraction are limited to 1.5 million characters; media is limited to 25 MB and 10 minutes. CSV is limited to 20,000 rows and 500 columns.
-- Remote web imports require public HTTPS URLs; redirects to private/local addresses are rejected. OCR, audio transcription, and video frame extraction run locally. Check extracted text when OCR or transcription may be uncertain.
+## Guides
 
-## Current boundary
+- [Reading and questions](docs/reading-mode.md)
+- [Bookcase, reader, and whiteboard handoff](docs/bookcase-reader.md)
+- [Hybrid voice setup and operations](docs/hybrid-voice.md)
+- [PenGPT handwriting runtime](docs/pengpt.md)
+- [Product specification](docs/product-specification.md)
+- [Product requirements](docs/product-requirements.md)
 
-Teaching plans, answer review, practice, and diagrams use the OpenAI Responses API with structured output. The planning DeepAgent may search reputable academic, educational, and official sources for missing background; background claims remain separate from the supplied material. A plan action sends extracted text for the selected material, and answer review sends the learner's submitted answer with relevant source evidence. Local import and library storage remain on this device.
+## Limits and data
 
-Voice uses hold-to-talk with browser Silero VAD and an authenticated same-origin WebSocket to the local Parakeet speech-to-text/Qwen host, with streamed OpenAI Responses calls for the tutor. Microphone audio streams while the learner holds the talk control. When tunneling the app through Cloudflare, the mic audio passes through that tunnel to the local API and voice host; transcript text goes to OpenAI. Text questions remain available when voice is stopped or unavailable. See [Hybrid voice setup and benchmark results](docs/hybrid-voice.md).
+Imports are bounded: 25 MB per file, 1.5 million extracted characters, up to 300 PDF pages or sections, and up to 10 minutes of audio or video. OCR and speech recognition can make mistakes; review extracted text when precision matters. Selected source text and relevant lesson context are sent to OpenAI for tutoring. Exa receives search terms for configured research. See [hybrid voice setup](docs/hybrid-voice.md) before exposing a voice-enabled app beyond your own machine.
 
-The local learner profile works across imported sources in this browser. It does not sync between devices. A deployed app still needs an API-function adapter, authentication, rate limits, storage changes, and a separately hosted voice service. Older PDFs imported before page-grounded teaching was added may need re-importing to retain their original bytes.
-The [tldraw Agent Starter Kit](https://tldraw.dev/starter-kits/agent) and [editor API](https://tldraw.dev/docs/editor) describe the canvas architecture used here.
+Litter-ally is actively evolving. The specification describes the product direction; the requirements describe intended outcomes and do not imply every capability is complete.

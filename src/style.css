@@ -179,4 +179,5 @@
 /* Keep long project names clear of the centred button. */
 .topbar:has(.deep-learn-top) .crumbs{max-width:calc(50% - 112px)}
 .topbar:has(.deep-learn-top) .crumbs :is(.crumb-link,.crumb-current){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@media(max-width:900px){.topbar:has(.deep-learn-top) .crumbs .crumb-current,.topbar:has(.deep-learn-top) .crumbs .crumb-current+*,.topbar:has(.deep-learn-top) .crumbs .crumb-sep:nth-last-child(2){display:none}}
+@media(max-width:900px){.topbar:has(.deep-learn-top){height:auto;min-height:56px;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;align-items:center;gap:8px 12px;padding:10px 16px}.topbar:has(.deep-learn-top) .crumbs{grid-column:1/-1;grid-row:1;width:100%;max-width:100%}.topbar:has(.deep-learn-top) .deep-learn-top{position:static;grid-column:1;grid-row:2;justify-self:start;translate:none}.topbar:has(.deep-learn-top) .deep-learn-top:active:not(:disabled){translate:0 2px}.topbar:has(.deep-learn-top) .top-actions{grid-column:2;grid-row:2;justify-self:end;margin-left:0}}
+@media(max-width:780px){.topbar:has(.deep-learn-top){min-height:50px;padding:9px 12px}}

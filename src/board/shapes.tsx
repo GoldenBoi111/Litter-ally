@@ -3,6 +3,7 @@ import { HTMLContainer, Polyline2d, Rectangle2d, ShapeUtil, T, Vec, useEditor, u
 import { IndexCard, IndexCardContent, IndexCardFooter, IndexCardHeader, IndexCardTitle } from '@/components/ui/index-card'
 import { LabelTag, LabelTagTitle } from '@/components/ui/label-tag'
 import { Paper } from '@/components/ui/paper'
+import { jacketForId } from '@/jacketPalette'
 import { pinPoint, sagCurve, type Pt } from './sag'
 import { CUT_DISSOLVE_MS, CUT_FALL_MS, CUT_TOTAL_MS, cutRopes, ropePath, stepRope } from './cutRope'
 
@@ -38,8 +39,9 @@ export class SourceCardUtil extends ShapeUtil<SourceCardShape> {
     const { w, h, title, kind, segments, sourceId, summary } = shape.props
     const role = shape.meta.documentRole === 'process' ? 'process' : 'content'
     const meta = `${kind.toUpperCase()} · ${segments} ${segments === 1 ? 'section' : 'sections'}`
+    const jacket = jacketForId(sourceId)
     if (role === 'process') {
-      // Process guides read as a sticky note stuck on the board: they steer lessons rather than being learned.
+      // Process guides read as a yellow legal pad pinned on the board: they steer lessons rather than being learned.
       return (
         <HTMLContainer className="board-card board-card-process" style={{ width: w, height: h }}>
           <Paper stock="sticky-yellow" seed={sourceId} size={[w, h]} rules="none" className="board-sticky select-none">
@@ -53,12 +55,18 @@ export class SourceCardUtil extends ShapeUtil<SourceCardShape> {
     }
     return (
       <HTMLContainer className="board-card board-card-content" style={{ width: w, height: h }}>
-        <IndexCard seed={sourceId} size={[w, h]} className="h-full min-h-0 max-w-none select-none">
-          <IndexCardHeader><IndexCardTitle title={title}>{title}</IndexCardTitle></IndexCardHeader>
-          <IndexCardContent className="board-card-summary">{summary || 'Reading this source…'}</IndexCardContent>
-          <IndexCardFooter><span>{meta}</span><span>Double-click to learn</span></IndexCardFooter>
-        </IndexCard>
-        <span className="board-role-tag board-role-tag-corner">Content</span>
+        <div className="craft-board-jacket" style={{ background: jacket.frame }}>
+          <IndexCard seed={sourceId} size={[w - 10, h - 10]} className="craft-board-inner select-none" style={{ background: jacket.tint }}>
+            <IndexCardHeader>
+              <div className="board-card-head">
+                <IndexCardTitle title={title}>{title}</IndexCardTitle>
+                <span className="board-role-tag">Content</span>
+              </div>
+            </IndexCardHeader>
+            <IndexCardContent className="board-card-summary">{summary || 'Reading this source…'}</IndexCardContent>
+            <IndexCardFooter><span>{meta}</span><span className="board-role-tag board-learn-tag">Double-click to learn</span></IndexCardFooter>
+          </IndexCard>
+        </div>
       </HTMLContainer>
     )
   }
@@ -143,7 +151,7 @@ function RedString({ shape }: { shape: RedStringShape }) {
   const falling = cut && !still
   return (
     <HTMLContainer className={`board-string ${selected ? 'is-selected' : ''} ${cut ? 'is-cut' : ''}`} style={{ width: 1, height: 1, overflow: 'visible' }}>
-      <svg ref={svg} className="board-string-svg" overflow="visible" width={1} height={1}>
+      <svg ref={svg} className="board-string-svg" overflow="visible" width={1} height={1} aria-hidden="true">
         {falling ? (
           <>
             <filter id={filter} x="-50%" y="-20%" width="200%" height="140%">
@@ -172,8 +180,8 @@ function RedString({ shape }: { shape: RedStringShape }) {
       </svg>
       {relation && (
         <div className="board-string-tag" style={{ left: mid.x, top: mid.y }} data-relation={relation}>
-          <LabelTag shape="price" string={14} stock={relation === 'contradicts' ? 'sticky-pink' : 'kraft'} seed={shape.id} className="w-auto min-h-0 items-center px-4 pt-9 pb-2.5">
-            <LabelTagTitle className="whitespace-nowrap text-base leading-tight">{relation}</LabelTagTitle>
+          <LabelTag shape="price" string={14} stock={relation === 'contradicts' ? 'sticky-pink' : 'kraft'} seed={shape.id}>
+            <LabelTagTitle>{relation}</LabelTagTitle>
           </LabelTag>
         </div>
       )}

@@ -35,7 +35,7 @@ function AuthScreen({ onSignedIn }: { onSignedIn: (user: User) => void }) {
 
   return (
     <Landing onSignIn={() => { setMode('sign-in'); setError('') }}>
-      <IndexCard id="auth-form" seed="auth" className="auth-card max-w-none">
+      <IndexCard id="auth-form" seed="auth" className="auth-card">
         <h2 className="ls-form-title">{registering ? 'Create your account' : 'Sign in'}</h2>
         <form onSubmit={submit} className="auth-form">
           {registering && <label>Name<Input name="name" autoComplete="name" maxLength={80} /></label>}

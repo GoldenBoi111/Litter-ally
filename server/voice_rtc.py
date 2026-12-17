@@ -19,16 +19,29 @@ from voice_rtc_config import require_loopback_bind_host, stt_settings
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("voice-rtc")
 STT_PROVIDER, STT_MODEL = stt_settings(os.getenv("LOCAL_STT_PROVIDER"), os.getenv("LOCAL_STT_MODEL"))
+VOICE_DEVICE = os.getenv("VOICE_DEVICE", "auto").strip().lower()
 if STT_PROVIDER == "parakeet":
-    # NVIDIA Parakeet TDT 0.6B (int8 ONNX): more accurate than Whisper on English and ~3x faster here on CPU.
     import onnx_asr
+    import onnxruntime as ort
 
-    MODEL = onnx_asr.load_model(STT_MODEL, quantization="int8", providers=["CPUExecutionProvider"])
+    avail = ort.get_available_providers()
+    if VOICE_DEVICE == "cuda" or (VOICE_DEVICE == "auto" and "CUDAExecutionProvider" in avail):
+        providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+    else:
+        providers = ["CPUExecutionProvider"]
+    MODEL = onnx_asr.load_model(STT_MODEL, quantization="int8", providers=providers)
 else:
+    import ctranslate2
     from faster_whisper import WhisperModel
 
-    MODEL = WhisperModel(STT_MODEL, device="cpu", compute_type="int8")
-log.info("Speech-to-text: %s (%s)", STT_MODEL, STT_PROVIDER)
+    has_cuda = False
+    try:
+        has_cuda = ctranslate2.get_cuda_device_count() > 0
+    except Exception:
+        has_cuda = False
+    use_cuda = VOICE_DEVICE == "cuda" or (VOICE_DEVICE == "auto" and has_cuda)
+    MODEL = WhisperModel(STT_MODEL, device="cuda" if use_cuda else "cpu", compute_type="float16" if use_cuda else "int8")
+log.info("Speech-to-text: %s (%s, device=%s)", STT_MODEL, STT_PROVIDER, VOICE_DEVICE)
 TTS_URL = os.getenv("LOCAL_TTS_URL", "http://127.0.0.1:8187").rstrip("/") + "/v1/audio/speech"
 TTS_MODEL = os.getenv("LOCAL_TTS_MODEL", "qwen3-custom")
 TTS_VOICE = os.getenv("LOCAL_TTS_VOICE", "Aiden")

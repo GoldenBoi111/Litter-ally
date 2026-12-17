@@ -11,7 +11,8 @@ export async function placePdfPage(editor: Editor, pdfData: Blob, paperId: strin
   const existing = editor.getShape(shapeId)
   if (existing) {
     editor.select(shapeId)
-    editor.zoomToSelection({ animation: { duration: 350 } })
+    const bounds = editor.getShapePageBounds(existing)
+    if (bounds) editor.zoomToBounds(bounds, { animation: { duration: 350 }, targetZoom: 0.8 })
     return { message: `Page ${pageNumber} is already on the canvas.`, imageUrl: await editor.toImageDataUrl([shapeId], { format: 'png', background: true }).then(result => result.url) }
   }
 
@@ -55,7 +56,9 @@ export async function placePdfPage(editor: Editor, pdfData: Blob, paperId: strin
       throw new DOMException('Lesson paused.', 'AbortError')
     }
     editor.select(shapeId)
-    editor.zoomToSelection({ animation: { duration: 350 } })
+    const shape = editor.getShape(shapeId)
+    const bounds = shape && editor.getShapePageBounds(shape)
+    if (bounds) editor.zoomToBounds(bounds, { animation: { duration: 350 }, targetZoom: 0.8 })
     return { message: `Placed source page ${pageNumber} on the canvas and shared its image with the tutor.`, imageUrl }
   } finally {
     await task.destroy()

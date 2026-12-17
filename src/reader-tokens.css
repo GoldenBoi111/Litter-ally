@@ -1,0 +1,29 @@
+:root {
+  --reader-paper: #f8f5ee;
+  --reader-surface: #fdfbf7;
+  --reader-tint: #eeeee6;
+  --reader-ink: #2a2420;
+  --reader-muted: #625e56;
+  --reader-rule: #d9d6cd;
+  --reader-field: #79766d;
+  --reader-accent: #2c4f9e;
+  --reader-accent-hover: #203d7d;
+  --reader-on-accent: #fdfbf7;
+  --reader-sage: #a8c8bb;
+  --reader-blue: #d8e1ef;
+  --reader-wheat: #ece2c8;
+  --bookcase-rose: #e4d2c9;
+  --bookcase-shelf: #c8bda8;
+  --bookcase-binding: #2a242017;
+  --bookcase-edge: #f3eee2;
+  --bookcase-elevation: #2a242024;
+  --reader-error: #8b352f;
+  --reader-shadow: #2a242012;
+  --pdf-selection: #2c4f9e40;
+  --pdf-transparent: transparent;
+  --reader-ui: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
+  --reader-book: 'Newsreader', Georgia, serif;
+  --reader-rail: 340px;
+  --reader-max: 1180px;
+  --reader-radius: 6px;
+}

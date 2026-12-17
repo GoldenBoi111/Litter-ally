@@ -36,7 +36,8 @@ export async function placeSourceImage(editor: Editor, image: Blob, sourceId: st
   const existing = editor.getShape(shapeId)
   if (existing) {
     editor.select(shapeId)
-    editor.zoomToSelection({ animation: { duration: 350 } })
+    const bounds = editor.getShapePageBounds(existing)
+    if (bounds) editor.zoomToBounds(bounds, { animation: { duration: 350 }, targetZoom: 0.8 })
     const imageUrl = existing.type === 'image' && existing.props.assetId ? editor.getAsset(existing.props.assetId)?.props.src : undefined
     return { message: 'The source image is already on the canvas.', ...(typeof imageUrl === 'string' ? { imageUrl } : {}) }
   }
@@ -73,7 +74,9 @@ export async function placeSourceImage(editor: Editor, image: Blob, sourceId: st
       throw new DOMException('Lesson paused.', 'AbortError')
     }
     editor.select(shapeId)
-    editor.zoomToSelection({ animation: { duration: 350 } })
+    const shape = editor.getShape(shapeId)
+    const bounds = shape && editor.getShapePageBounds(shape)
+    if (bounds) editor.zoomToBounds(bounds, { animation: { duration: 350 }, targetZoom: 0.8 })
     const imageUrl = editor.getAsset(assetId)?.props.src
     return { message: 'Placed the source image on the canvas. Select it and ask the tutor about its visual details.', ...(typeof imageUrl === 'string' ? { imageUrl } : {}) }
   } finally {

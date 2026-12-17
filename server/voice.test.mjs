@@ -1,7 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { safeResponsesVoiceEvents, validSpeechText, validVoiceAudio, validateVoiceRequest } from './voice.mjs'
+import { boardAnswerTools, safeResponsesVoiceEvents, validSpeechText, validVoiceAudio, validateVoiceRequest } from './voice.mjs'
 import { canContinueAfterUnrecognizedInterruption, shouldInterruptOnSpeechStart } from '../src/voice-turn.mjs'
+
+test('reader board answers require drawing without changing ordinary voice tools', () => {
+  const source = { name: 'read_source_segment' }
+  const beat = { name: 'present_teaching_beat', parameters: { properties: { actions: { type: 'array', minItems: 0 } } } }
+  const result = boardAnswerTools([source, beat])
+  assert.equal(result[0], source)
+  assert.equal(result[1].parameters.properties.actions.minItems, 1)
+  assert.equal(beat.parameters.properties.actions.minItems, 0)
+})
 
 test('speech start only interrupts active assistant output when barge-in is enabled', () => {
   assert.equal(shouldInterruptOnSpeechStart(true, true), true)

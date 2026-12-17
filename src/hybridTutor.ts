@@ -3,9 +3,10 @@ import { formatCheckpointBrief, readTeachingBeat, type CheckpointBrief, type Sel
 import { canContinueAfterUnrecognizedInterruption, shouldInterruptOnSpeechStart } from './voice-turn.mjs'
 import { checkApiResponse } from './storage'
 import { openVoiceSocket } from './voiceSocket'
+import type { TranscriptLine } from './readingMode'
 
 export type TutorStatus = 'idle' | 'connecting' | 'listening' | 'speaking' | 'drawing' | 'paused' | 'stopped' | 'error'
-type SpeechRequest = { resolve: (success: boolean) => void; started: number; turn: number; chunks: ArrayBuffer[]; onStart?: () => void }
+type SpeechRequest = { resolve: (success: boolean) => void; started: number; turn: number; chunks: ArrayBuffer[]; receivedAudio: boolean; onStart?: () => void }
 
 export type TutorCallbacks = {
   clearBoard: () => void
@@ -14,7 +15,7 @@ export type TutorCallbacks = {
   showSourcePage: (pageNumber: number) => Promise<{ message: string; imageUrl?: string; pageText?: string }>
   placeOutsideImage: (image: Blob, info: { id: string; title: string; sourceUrl: string; credit: string; license: string; licenseUrl: string }) => Promise<string>
   readSourcePage: (pageNumber: number) => string
-  moveCheckpoint: (direction: 'next' | 'previous') => Promise<string>
+  moveCheckpoint: (direction: 'next' | 'previous') => Promise<{ message: string; brief?: CheckpointBrief }>
   /** Erases the agent's board marks for a concept and resets it to its start; returns that concept's brief. */
   restartConcept: (scope: 'current' | 'previous') => Promise<string>
   getSelection: () => SelectionContext | null
@@ -22,7 +23,7 @@ export type TutorCallbacks = {
   getWhiteboardContext: () => string
   getTeachingState: (beatId: string) => TeachingExecutionState
   onStatus: (status: TutorStatus, detail?: string) => void
-  onTranscript: (lines: Array<{ role: 'Tutor' | 'You'; text: string }>) => void
+  onTranscript: (lines: TranscriptLine[]) => void
   onInterrupt?: () => void
 }
 
@@ -79,7 +80,8 @@ export class HybridTutor {
   private pendingTranscriptions = 0
   private pushToTalkRequest = 0
   private closed = true
-  private transcripts: Array<{ role: 'Tutor' | 'You'; text: string }> = []
+  private explainOnBoard = false
+  private transcripts: TranscriptLine[] = []
   private speechQueue: Promise<unknown> = Promise.resolve()
   private lastSpeechFrameAt = 0
   private speechEndedAt = 0
@@ -92,6 +94,7 @@ export class HybridTutor {
   private assistantBusy = false
   private pendingResponse = false
   private queuedTeachingBeats = 0
+  private beatFailed = false
   private currentBeat: { id: string; spokenComplete: boolean; drawingComplete: boolean } | null = null
   private interruptedBeat: { id: string; spokenComplete: boolean; drawingComplete: boolean } | null = null
   private interruptedForInput = false
@@ -104,19 +107,14 @@ export class HybridTutor {
   private repeatedBeatRetries = 0
   private readonly streaming: boolean
   private readonly bargeIn: boolean
-  /** True when the local voice host is unreachable and we fall back to the browser's own speech APIs. */
-  private browserVoice = false
-  private recognition: { start(): void; stop(): void; abort(): void; onresult: ((e: any) => void) | null; onerror: ((e: any) => void) | null; onend: (() => void) | null; lang: string; interimResults: boolean; continuous: boolean } | null = null
-  private recognized = ''
   /** Set when the learner cut the tutor off to ask something: answer, then pick the lesson back up. */
-  private resumeAfterAnswer = false
 
   constructor(private callbacks: TutorCallbacks, private preparedAudioContext?: AudioContext, options: { streaming?: boolean; bargeIn?: boolean } = {}) {
     this.streaming = options.streaming !== false
     this.bargeIn = options.bargeIn !== false
   }
 
-  async connect(paperTitle: string, brief: CheckpointBrief) {
+  async connect(paperTitle: string, brief: CheckpointBrief, savedTranscript: TranscriptLine[] = []) {
     this.close()
     this.closed = false
     this.paused = false
@@ -127,7 +125,7 @@ export class HybridTutor {
     this.brief = brief
     this.input = []
     this.selectionPending = false
-    this.transcripts = []
+    this.transcripts = savedTranscript
     this.seenBeatIds.clear()
     this.completedBeatIds.clear()
     this.currentBeat = null
@@ -142,26 +140,17 @@ export class HybridTutor {
     const micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
     if (this.closed) { for (const track of micStream.getTracks()) track.stop(); return }
     this.micStream = micStream
-    this.browserVoice = false
-    try {
-      const voice = await openVoiceSocket(micStream, data => this.onVoiceMessage(data))
-      this.control = voice.socket
-      this.closeVoiceSocket = voice.close
-      voice.socket.onclose = () => {
-        if (this.closed) return
-        for (const request of this.speechRequests.values()) request.resolve(false)
-        this.speechRequests.clear()
-        this.callbacks.onStatus('error', 'The local voice connection was lost. Stop and restart the tutor to reconnect.')
-      }
-    } catch (error) {
-      if (!browserSpeechAvailable()) throw error
-      // No local voice host (e.g. on a Mac without the Windows voice stack): speak and listen with the browser instead.
-      this.browserVoice = true
-      for (const track of micStream.getTracks()) track.stop()
-      this.micStream = null
+    const voice = await openVoiceSocket(micStream, data => this.onVoiceMessage(data))
+    this.control = voice.socket
+    this.closeVoiceSocket = voice.close
+    voice.socket.onclose = () => {
+      if (this.closed) return
+      for (const request of this.speechRequests.values()) request.resolve(false)
+      this.speechRequests.clear()
+      this.callbacks.onStatus('error', 'The local voice connection was lost. Restart the tutor to reconnect.')
     }
     if (this.closed) return
-    if (!this.browserVoice) this.vad = await MicVAD.new({
+    this.vad = await MicVAD.new({
       model: 'v5',
       baseAssetPath: `${import.meta.env.DEV ? '/api/voice/assets' : `${import.meta.env.BASE_URL}voice-assets`}/vad/`,
       onnxWASMBasePath: `${import.meta.env.DEV ? '/api/voice/assets' : `${import.meta.env.BASE_URL}voice-assets`}/ort/`,
@@ -198,24 +187,48 @@ export class HybridTutor {
       },
     })
     if (this.closed) { await this.vad?.destroy(); return }
-    if (this.closed || (!this.vad && !this.browserVoice)) return
+    if (this.closed || !this.vad) return
     await this.vad?.pause()
-    this.callbacks.onStatus('listening', this.browserVoice ? 'Local voice host not running, so using your browser\'s voice. Hold the mic to talk.' : 'Hold the microphone button to speak; release to send.')
-    this.callbacks.clearBoard()
-    this.input.push({ type: 'message', role: 'user', content: `Begin checkpoint “${brief.checkpoint.title}”. Follow the checkpoint brief, show the first cited page, and start teaching its specific focus right away without asking me anything first.` })
-    void this.respond()
+    this.callbacks.onStatus('listening', 'Hold the microphone button to speak; release to send.')
+    if (savedTranscript.length) {
+      const history = savedTranscript.map(line => `${line.role}: ${line.text}`).join('\n').slice(-12_000)
+      this.input.push({ type: 'message', role: 'user', content: `Saved reading conversation for context only; wait for my next question:\n${history}` })
+    }
+
   }
 
-  ask(message: string) {
+  get connected() {
+    return !this.closed && this.control?.readyState === WebSocket.OPEN
+  }
+
+  syncTranscript(lines: TranscriptLine[]) {
+    const next = lines.slice(-8)
+    const prev = this.transcripts
+    let overlap = Math.min(prev.length, next.length)
+    while (overlap > 0) {
+      const a = prev.slice(prev.length - overlap)
+      const b = next.slice(0, overlap)
+      if (a.every((item, i) => item.role === b[i].role && item.text === b[i].text)) break
+      overlap -= 1
+    }
+    for (const added of next.slice(overlap)) {
+      this.input.push({ type: 'message', role: added.role === 'You' ? 'user' : 'assistant', content: added.text })
+    }
+    this.transcripts = next
+  }
+
+  ask(message: string, context?: { imageUrl?: string; explainOnBoard?: boolean }) {
     if (!this.closed && message.trim()) {
+      this.explainOnBoard = context?.explainOnBoard === true
       this.interrupt()
       this.interruptedForInput = false
       this.appendInterruptedState()
       const text = message.trim()
-      this.selectionPending = true
+      this.selectionPending = !context?.imageUrl
       this.transcripts = [...this.transcripts, { role: 'You' as const, text }].slice(-8)
       this.callbacks.onTranscript(this.transcripts)
-      this.input.push({ type: 'message', role: 'user', content: text })
+      const instruction = context?.explainOnBoard ? `${text}\n\nExplain this aloud using present_teaching_beat with speech and meaningful board actions. Annotate the supplied source or add a concise handwritten explanation or diagram beside it. Do not answer only in chat or give a speech-only beat. Finish this answer, then wait for my next question.` : text
+      this.input.push({ type: 'message', role: 'user', content: context?.imageUrl ? [{ type: 'input_text', text: instruction }, { type: 'input_image', image_url: context.imageUrl }] : instruction })
       void this.respond()
     }
   }
@@ -229,9 +242,13 @@ export class HybridTutor {
 
   setCheckpointBrief(brief: CheckpointBrief) {
     if (this.closed || this.paused) return
-    if (this.brief?.checkpoint.title !== brief.checkpoint.title) {
+    if (this.brief?.checkpointIndex !== brief.checkpointIndex) {
       this.diagramAttempt += 1
       this.requestedDiagrams.clear()
+      this.seenBeatIds.clear()
+      this.completedBeatIds.clear()
+      this.currentBeat = null
+      this.interruptedBeat = null
     }
     this.brief = brief
   }
@@ -245,10 +262,9 @@ export class HybridTutor {
 
   continueFromCheckpointBrief(brief: CheckpointBrief) {
     if (this.closed || this.paused) return
+    this.interrupt()
     this.setCheckpointBrief(brief)
-    this.input.push({ type: 'message', role: 'user', content: `The next checkpoint is ready. Continue teaching it now:\n${formatCheckpointBrief(brief)}` })
-    if (this.isBusy()) this.pendingResponse = true
-    else void this.respond()
+    this.callbacks.onStatus('listening', 'Read this section at your own pace. Ask when you want an explanation.')
   }
 
   askAboutSelection(imageUrl?: string) {
@@ -259,10 +275,19 @@ export class HybridTutor {
     this.appendInterruptedState()
     this.input.push({
       type: 'message', role: 'user', content: imageUrl
-        ? [{ type: 'input_text', text: 'Explain what I selected or circled, why it is drawn this way, and how it connects to the current checkpoint. Inspect the canvas selection before answering.' }, { type: 'input_image', image_url: imageUrl }]
-        : 'Explain what I selected or circled and inspect the canvas selection before answering.',
+        ? [{ type: 'input_text', text: 'Immediately explain what I selected or circled, why it is drawn this way, and how it connects to the current checkpoint. Inspect the canvas selection before answering, then pause and wait for me.' }, { type: 'input_image', image_url: imageUrl }]
+        : 'Immediately explain what I selected or circled and inspect the canvas selection before answering, then pause and wait for me.',
     })
     void this.respond()
+  }
+
+  interruptForBoardInteraction() {
+    if (!this.closed && !this.paused) this.interrupt()
+  }
+
+  offerBoardHelp() {
+    if (this.closed || this.paused) return
+    this.callbacks.onStatus('listening', 'Take your time reading. Ask when you are ready.')
   }
 
   pause() {
@@ -278,7 +303,6 @@ export class HybridTutor {
 
   async setMicMuted(muted: boolean) {
     if (this.closed || this.paused || this.micMuted === muted) return !this.closed && !this.paused
-    if (this.browserVoice) return this.setBrowserMic(muted)
     if (muted) {
       this.micMuted = true
       const request = ++this.pushToTalkRequest
@@ -320,58 +344,18 @@ export class HybridTutor {
     this.brief = brief
     this.callbacks.onStatus('listening')
     if (!this.micMuted) void this.vad.start()
-    this.appendInterruptedState()
-    this.input.push({ type: 'message', role: 'user', content: `Resume from the current canvas state and follow this checkpoint brief:\n${formatCheckpointBrief(brief)}` })
-    void this.respond()
+    this.callbacks.onStatus('listening', 'Ready for your next question.')
   }
 
   /** Pressing to talk stops the tutor immediately (not after voice detection kicks in). */
   private cutInForLearner() {
     if (!this.isBusy() && !this.currentBeat) return
     this.interruptedForInput = true
-    this.resumeAfterAnswer = true
     this.interrupt()
     this.sendControl({ type: 'speech.cancel' })
   }
 
-  private setBrowserMic(muted: boolean) {
-    this.micMuted = muted
-    if (muted) {
-      this.recognition?.stop()
-      return true
-    }
-    const Ctor = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
-    if (!Ctor) { this.micMuted = true; this.callbacks.onStatus('error', 'This browser has no speech recognition. Type your question instead.'); return false }
-    this.cutInForLearner()
-    const recognition = new Ctor()
-    recognition.lang = 'en-US'
-    recognition.interimResults = false
-    recognition.continuous = true
-    this.recognized = ''
-    const turn = this.turnId
-    recognition.onresult = (event: any) => {
-      for (let i = event.resultIndex; i < event.results.length; i++) if (event.results[i].isFinal) this.recognized += ` ${event.results[i][0].transcript}`
-    }
-    recognition.onerror = (event: any) => { if (event.error !== 'aborted' && event.error !== 'no-speech') this.callbacks.onStatus('error', `Speech recognition failed: ${event.error}`) }
-    recognition.onend = () => {
-      if (this.recognition === recognition) this.recognition = null
-      const text = this.recognized.trim()
-      this.recognized = ''
-      if (this.closed || this.paused) return
-      if (text) this.acceptTranscript(text, turn === this.turnId ? turn : this.turnId)
-      else if (this.interruptedForInput) this.continueAfterUnrecognizedInterruption()
-      else this.callbacks.onStatus('listening')
-    }
-    this.recognition = recognition
-    try { recognition.start() } catch { /* already started */ }
-    this.callbacks.onStatus('listening', 'Listening while held. Release to send.')
-    return true
-  }
-
   close() {
-    this.recognition?.abort()
-    this.recognition = null
-    if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel()
     this.closed = true
     this.paused = false
     this.pendingResponse = false
@@ -391,7 +375,6 @@ export class HybridTutor {
   }
 
   private interrupt() {
-    if (this.browserVoice && typeof speechSynthesis !== 'undefined') speechSynthesis.cancel()
     const interruptedAt = performance.now()
     const wasPlaying = this.sources.size > 0 || this.ttsControllers.size > 0
     this.interruptionAt = wasPlaying ? interruptedAt : 0
@@ -433,10 +416,8 @@ export class HybridTutor {
   private continueAfterUnrecognizedInterruption() {
     if (!canContinueAfterUnrecognizedInterruption(this.interruptedForInput, this.closed, this.paused)) return
     this.interruptedForInput = false
-    this.resumeAfterAnswer = false
     this.appendInterruptedState()
-    this.input.push({ type: 'message', role: 'user', content: 'The interruption was not understood. Continue the lesson from the current canvas state, briefly rephrasing any cut-off explanation.' })
-    void this.respond()
+    this.callbacks.onStatus('listening', 'I did not catch that. Ask again when you are ready.')
   }
 
   private responseController: AbortController | null = null
@@ -453,6 +434,7 @@ export class HybridTutor {
       const id = String(new DataView(data).getUint32(0))
       const request = this.speechRequests.get(id)
       if (!request || request.turn !== this.turnId) return
+      request.receivedAudio = true
       if (!this.firstAudioRecorded) {
         this.firstAudioRecorded = true
         recordMetric('ttsTimeToFirstAudioMs', performance.now() - request.started)
@@ -483,11 +465,11 @@ export class HybridTutor {
     } else if (message.type === 'speech.done' && message.id) {
       const request = this.speechRequests.get(message.id)
       if (request && !this.streaming && request.turn === this.turnId) {
-        request.onStart?.()
+        if (request.receivedAudio) request.onStart?.()
         request.onStart = undefined
         for (const chunk of request.chunks) this.playPcm(chunk)
       }
-      request?.resolve(true)
+      request?.resolve(request.receivedAudio)
     } else if (message.type === 'error') {
       const request = message.id ? this.speechRequests.get(message.id) : undefined
       if (message.id && (!request || request.turn !== this.turnId)) return
@@ -538,10 +520,7 @@ export class HybridTutor {
     this.appendInterruptedState()
     this.transcripts = [...this.transcripts, { role: 'You' as const, text }].slice(-8)
     this.callbacks.onTranscript(this.transcripts)
-    if (this.resumeAfterAnswer) {
-      this.resumeAfterAnswer = false
-      this.input.push({ type: 'message', role: 'user', content: `${text}\n\n(I cut you off mid-explanation. Answer directly first, then resume the current lesson from where you stopped, unless I asked you to stop or switch topics.)` })
-    } else this.input.push({ type: 'message', role: 'user', content: `${text}\n\n(Answer directly first, then resume the current lesson with its next teaching beat, unless I asked you to stop or switch topics.)` })
+    this.input.push({ type: 'message', role: 'user', content: `${text}\n\n(Explain only what I asked about, then wait while I keep reading.)` })
     if (this.isBusy()) this.pendingResponse = true
     else void this.respond()
   }
@@ -556,6 +535,7 @@ export class HybridTutor {
     const requestInput: InputItem[] = [...this.input, { type: 'message', role: 'user', content: `(Board telemetry, not a new learner turn. Continue the pending lesson or question using this current whiteboard state as data: ${this.callbacks.getWhiteboardContext()})` }]
     this.assistantBusy = true
     this.pendingResponse = false
+    this.beatFailed = false
     this.responseStartedAt = performance.now()
     this.firstTextRecorded = false
     this.firstPhraseRecorded = false
@@ -582,7 +562,7 @@ export class HybridTutor {
       const response = await fetch('/api/voice/respond', {
         method: 'POST', signal: controller.signal,
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ title: this.title, brief: `${formatCheckpointBrief(this.brief)}${this.languageGuide ? `\nHow to speak (adjusted live to how the learner is following): ${this.languageGuide}` : ''}`, input: requestInput }),
+        body: JSON.stringify({ title: this.title, brief: `${formatCheckpointBrief(this.brief)}${this.languageGuide ? `\nHow to speak (adjusted live to how the learner is following): ${this.languageGuide}` : ''}`, input: requestInput, requireBoardActions: this.explainOnBoard }),
       })
       await checkApiResponse(response, 'Tutor request')
       if (!response.body) throw new Error('Tutor request returned no response stream.')
@@ -655,7 +635,7 @@ export class HybridTutor {
       this.assistantBusy = false
       if (calls.length && toolResults.every(result => result.continueAutomatically !== false)) void this.respond()
       else void this.speechQueue.finally(() => {
-        if (turn === this.turnId && !this.closed && !this.paused) this.callbacks.onStatus('listening')
+        if (turn === this.turnId && !this.closed && !this.paused && !this.beatFailed) this.callbacks.onStatus('listening')
         this.startPendingResponse()
       })
     } catch (error) {
@@ -700,14 +680,15 @@ export class HybridTutor {
   }
 
   private async speak(text: string, turn: number, onStart?: () => void) {
-    if (!text.trim() || text.length > 900 || turn !== this.turnId || this.closed) { onStart?.(); return false }
-    if (this.browserVoice) return this.speakInBrowser(text, turn, onStart)
+    if (!text.trim() || text.length > 900 || turn !== this.turnId || this.closed) return false
     const controller = new AbortController()
     this.ttsControllers.add(controller)
     const id = String(++this.speechSequence)
     try {
+      const request: SpeechRequest = { resolve: () => {}, started: performance.now(), turn, chunks: [], receivedAudio: false, onStart }
       const succeeded = await new Promise<boolean>(resolve => {
-        this.speechRequests.set(id, { resolve, started: performance.now(), turn, chunks: [], onStart })
+        request.resolve = resolve
+        this.speechRequests.set(id, request)
         controller.signal.addEventListener('abort', () => {
           this.speechRequests.delete(id)
           resolve(false)
@@ -715,31 +696,20 @@ export class HybridTutor {
         if (!this.control || this.control.readyState !== WebSocket.OPEN) resolve(false)
         else if (!this.sendControl({ type: 'speak', id, text })) resolve(false)
       })
-      return succeeded && turn === this.turnId && !controller.signal.aborted
+      if (succeeded && turn === this.turnId && !controller.signal.aborted) return true
+      if (!request.receivedAudio && turn === this.turnId && !controller.signal.aborted) {
+        this.close()
+        this.callbacks.onStatus('error', 'The voice service returned no audio. Restart the tutor to try again.')
+      }
+      return false
     } catch (error) {
       if (!controller.signal.aborted && turn === this.turnId && !this.closed) this.callbacks.onStatus('error', error instanceof Error ? error.message : 'Local speech generation failed.')
     } finally {
-      onStart?.()
       this.speechRequests.delete(id)
       this.ttsControllers.delete(controller)
       this.startPendingResponse()
     }
     return false
-  }
-
-  private speakInBrowser(text: string, turn: number, onStart?: () => void) {
-    return new Promise<boolean>(resolve => {
-      const utterance = new SpeechSynthesisUtterance(text)
-      utterance.rate = 1.03
-      utterance.volume = 1
-      const voice = speechSynthesis.getVoices().find(v => /en(-|_)/i.test(v.lang) && /natural|premium|enhanced|samantha|daniel/i.test(v.name)) || speechSynthesis.getVoices().find(v => /^en/i.test(v.lang))
-      if (voice) utterance.voice = voice
-      this.callbacks.onStatus('speaking')
-      utterance.onstart = () => onStart?.()
-      utterance.onend = () => { onStart?.(); this.startPendingResponse(); resolve(turn === this.turnId && !this.closed) }
-      utterance.onerror = () => { onStart?.(); this.startPendingResponse(); resolve(false) }
-      speechSynthesis.speak(utterance)
-    })
   }
 
   private playPcm(input: string | ArrayBuffer) {
@@ -787,15 +757,22 @@ export class HybridTutor {
         this.callbacks.onTranscript(this.transcripts)
       }
       this.callbacks.onStatus('speaking', beat.context)
-      let startDrawing!: () => void
-      const audioStarted = new Promise<void>(resolve => { startDrawing = resolve })
-      const drawing = audioStarted.then(async () => {
+      let startDrawing!: (hasAudio: boolean) => void
+      const audioStarted = new Promise<boolean>(resolve => { startDrawing = resolve })
+      const drawing = audioStarted.then(async hasAudio => {
+        if (!hasAudio || turn !== this.turnId || this.closed || this.paused) return
+        if (!beat.actions.length) {
+          if (this.currentBeat?.id === beat.beatId) this.currentBeat.drawingComplete = true
+          return
+        }
+        await new Promise(resolve => window.setTimeout(resolve, 500))
         if (turn !== this.turnId || this.closed || this.paused) return
         const result = await this.callbacks.presentTeachingBeat(beat)
         if (this.currentBeat?.id === beat.beatId) this.currentBeat.drawingComplete = result.actions.every(action => action.state === 'complete')
       })
       this.recordFirstPhrase()
-      const spoken = this.speak(beat.speech, turn, startDrawing).then(async complete => {
+      const spoken = this.speak(beat.speech, turn, () => startDrawing(true)).then(async complete => {
+        if (!complete) startDrawing(false)
         await this.waitForPlayback(turn)
         if (this.currentBeat?.id === beat.beatId) this.currentBeat.spokenComplete = complete && turn === this.turnId
       })
@@ -807,6 +784,7 @@ export class HybridTutor {
       if (this.currentBeat?.id === beat.beatId) this.currentBeat = null
     }
     this.speechQueue = this.speechQueue.catch(() => undefined).then(run).catch(error => {
+      this.beatFailed = true
       if (turn === this.turnId && !this.closed) this.callbacks.onStatus('error', error instanceof Error ? error.message : 'Teaching beat failed.')
     }).finally(() => { this.queuedTeachingBeats = Math.max(0, this.queuedTeachingBeats - 1) })
   }
@@ -815,22 +793,26 @@ export class HybridTutor {
     while (turn === this.turnId && !this.closed && this.sources.size) await new Promise(resolve => window.setTimeout(resolve, 30))
   }
 
-  private startDiagram(request: string, diagramIndex = 0) {
+  private startDiagram(request: string, diagramIndex = 0): Promise<string> {
     const key = String(diagramIndex)
-    if (this.requestedDiagrams.has(key)) return
+    if (this.requestedDiagrams.has(key)) return Promise.resolve('This diagram was already requested. Do not repeat it.')
     this.requestedDiagrams.add(key)
     const turn = this.turnId
     const attempt = this.diagramAttempt
-    this.diagramQueue = this.diagramQueue.then(async () => {
-      if (turn !== this.turnId || attempt !== this.diagramAttempt || this.closed) return
+    const drawing = this.diagramQueue.then(async () => {
+      if (turn !== this.turnId || attempt !== this.diagramAttempt || this.closed || this.paused) return 'Diagram drawing was cancelled.'
       try {
+        await this.speechQueue.catch(() => undefined)
+        if (turn !== this.turnId || attempt !== this.diagramAttempt || this.closed || this.paused) return 'Diagram drawing was cancelled.'
         const result = await this.callbacks.drawDiagram(diagramIndex, request.slice(0, 600))
-        if (turn === this.turnId && attempt === this.diagramAttempt && !this.closed) this.input.push({ type: 'message', role: 'user', content: `(Board update, not from the learner: ${result})` })
+        return `Board update: ${result}`
       } catch (error) {
         this.requestedDiagrams.delete(key)
-        if (turn === this.turnId && attempt === this.diagramAttempt && !this.closed) this.input.push({ type: 'message', role: 'user', content: `(Board update, not from the learner: the diagram failed: ${error instanceof Error ? error.message : 'unknown error'}. Continue without it.)` })
+        return `The diagram failed: ${error instanceof Error ? error.message : 'unknown error'}. Continue without it.`
       }
     })
+    this.diagramQueue = drawing.then(() => undefined, () => undefined)
+    return drawing
   }
 
   private async executeTool(name: string, raw: string): Promise<{ output: string; context?: InputItem; continueAutomatically?: boolean }> {
@@ -842,8 +824,10 @@ export class HybridTutor {
     if (name === 'present_teaching_beat') {
       const beat = readTeachingBeat(args)
       if (this.completedBeatIds.has(beat.beatId)) {
+        continueAutomatically = false
         output = `Beat ${beat.beatId} already finished; do not repeat its speech or drawing. Continue with a genuinely new point and a new beat id, or stop if the lesson is complete.`
       } else if (repeatsRecentTutorBeat(beat.speech, this.transcripts)) {
+        continueAutomatically = false
         this.repeatedBeatRetries += 1
         output = 'That beat repeats the previous explanation. Continue with a genuinely new next point, example, mechanism, or application; do not paraphrase the same definition.'
         if (this.repeatedBeatRetries >= 2) {
@@ -853,8 +837,8 @@ export class HybridTutor {
       } else {
         this.repeatedBeatRetries = 0
         await this.queueTeachingBeat(beat, this.turnId)
-        continueAutomatically = !beat.waitForLearner
-        output = `Queued teaching beat ${beat.beatId}. Stable actions will resume instead of duplicating if interrupted.`
+        continueAutomatically = false
+        output = `Queued answer ${beat.beatId}. Wait for the reader next question after it finishes.`
       }
     } else if (name === 'show_source_page' && Number.isInteger(args.pageNumber)) {
       const result = await this.callbacks.showSourcePage(Number(args.pageNumber))
@@ -891,8 +875,7 @@ export class HybridTutor {
       output = this.callbacks.readSourcePage(Number(args.pageNumber))
     } else if (name === 'draw_lesson_diagram' && Number.isInteger(args.diagramIndex)) {
       const request = typeof args.request === 'string' ? args.request.trim().slice(0, 600) : ''
-      this.startDiagram(request, Number(args.diagramIndex))
-      output = 'A detailed visual is queued and will draw in order. Continue with distinct board teaching; wait for its board update before requesting the next diagram, and never request the same one again.'
+      output = await this.startDiagram(request, Number(args.diagramIndex))
     } else if (name === 'restart_concept' && (args.scope === 'current' || args.scope === 'previous')) {
       const brief = await this.callbacks.restartConcept(args.scope)
       this.diagramAttempt += 1
@@ -900,12 +883,13 @@ export class HybridTutor {
       // Forget the erased beats so the re-teach draws fresh instead of "resuming" marks that no longer exist.
       this.currentBeat = null
       this.interruptedBeat = null
-      this.resumeAfterAnswer = false
       this.seenBeatIds.clear()
       this.completedBeatIds.clear()
       output = `The board for this concept is cleared and the concept is reset to its start. Re-teach it from its very first point with new beat ids, more simply than before, and do not mention the erased marks.\n\n${brief}`
     } else if (name === 'move_checkpoint' && (args.direction === 'next' || args.direction === 'previous')) {
-      output = await this.callbacks.moveCheckpoint(args.direction)
+      const result = await this.callbacks.moveCheckpoint(args.direction)
+      output = result.message
+      if (result.brief) this.setCheckpointBrief(result.brief)
       this.diagramAttempt += 1
       this.requestedDiagrams.clear()
     } else if (name === 'inspect_canvas_selection' && typeof args.question === 'string') {
@@ -932,11 +916,6 @@ export function createSpeechOutput(context: AudioContext): AudioNode {
 }
 
 const SPEECH_GAIN = 2.5
-
-function browserSpeechAvailable() {
-  return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined' && Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition)
-}
-
 
 function takeSpeakablePhrases(read: () => string, write: (value: string) => void) {
   const phrases: string[] = []

@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 1280px; height: 760px; overflow: hidden;
+    font-family: "IBM Plex Mono", "JetBrains Mono", ui-monospace, monospace;
+    background: #EFEFE9;
+    color: #141413;
+  }
+  .frame {
+    display: grid; grid-template-columns: 520px 1fr; grid-template-rows: 48px 1fr 48px;
+    width: 100%; height: 100%;
+    border: 1px solid #B8B7B0;
+  }
+  .bar-top {
+    grid-column: 1 / -1;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 20px; border-bottom: 1px solid #B8B7B0; background: #E7E6DF;
+    font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase;
+  }
+  .led { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #FF4F00; margin-right: 7px; }
+  .left-bay {
+    border-right: 1px solid #B8B7B0;
+    display: grid; grid-template-rows: 1fr auto;
+    background: #F7F7F2;
+  }
+  .hero-unit { padding: 32px 28px; display: flex; flex-direction: column; justify-content: space-between; }
+  .serial { font-size: 10.5px; color: #6E6D67; letter-spacing: 0.05em; }
+  .hero-unit h1 {
+    margin: 14px 0; font-family: system-ui, "Hanken Grotesk", sans-serif;
+    font-size: 52px; font-weight: 700; line-height: 0.96; letter-spacing: -0.04em; color: #141413;
+  }
+  .hero-unit p { font-family: system-ui, sans-serif; font-size: 14.5px; line-height: 1.5; color: #4A4944; max-width: 40ch; margin: 0; }
+  .spec-strip {
+    display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid #B8B7B0; background: #ECECE5;
+  }
+  .spec-cell { padding: 12px 14px; border-right: 1px solid #B8B7B0; font-size: 10.5px; }
+  .spec-cell:last-child { border-right: 0; }
+  .spec-cell b { display: block; font-size: 16px; color: #141413; margin-bottom: 2px; }
+
+  .auth-bay {
+    border-top: 1px solid #B8B7B0; padding: 20px 28px; background: #181817; color: #F5F4EE;
+  }
+  .auth-bay-head { display: flex; justify-content: space-between; font-size: 11px; color: #9F9E96; margin-bottom: 12px; }
+  .inputs-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+  .hw-input { padding: 9px 10px; border: 1px solid #3C3B38; background: #222220; color: #F5F4EE; font-size: 11.5px; }
+  .hw-btn { width: 100%; padding: 10px; border: 0; background: #FF4F00; color: #FFFFFF; font-size: 12px; font-weight: 600; letter-spacing: 0.03em; cursor: pointer; }
+
+  .right-bay {
+    display: grid; grid-template-rows: 42px 1fr 176px;
+    background: #F4F4EE;
+  }
+  .bay-tabs {
+    display: flex; border-bottom: 1px solid #B8B7B0; background: #E7E6DF;
+  }
+  .bay-tab {
+    padding: 0 18px; display: flex; align-items: center; gap: 8px;
+    border-right: 1px solid #B8B7B0; font-size: 11px; color: #5C5B55;
+  }
+  .bay-tab.active { background: #F4F4EE; color: #141413; font-weight: 600; border-bottom: 2px solid #FF4F00; }
+
+  .reader-grid {
+    display: grid; grid-template-columns: 1.15fr 0.85fr; min-height: 0;
+  }
+  .line-nums {
+    padding: 24px 22px; border-right: 1px solid #B8B7B0;
+    font-family: Georgia, serif; font-size: 15px; line-height: 1.7; color: #1C1C1A;
+  }
+  .ln { display: grid; grid-template-columns: 36px 1fr; gap: 10px; margin-bottom: 10px; }
+  .ln code { font-family: inherit; font-size: 10.5px; color: #848279; font-family: ui-monospace, monospace; padding-top: 4px; }
+  .ln.active-ln { background: #FFE6D6; border-left: 3px solid #FF4F00; padding: 6px 8px; margin-left: -11px; }
+
+  .scope-panel {
+    padding: 20px; background: #EAEAE2; display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .scope-box { border: 1px solid #B8B7B0; background: #F8F8F4; padding: 14px; font-family: system-ui, sans-serif; font-size: 13px; line-height: 1.5; }
+  .hw-keys { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .hw-key { padding: 10px; border: 1px solid #141413; background: #FFFFFF; font-size: 11px; font-weight: 600; text-align: center; }
+  .hw-key.accent { background: #141413; color: #FFFFFF; }
+
+  .trace-strip {
+    border-top: 1px solid #B8B7B0; background: #181817; color: #D4D3CC; padding: 14px 22px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .wave-bars { display: flex; gap: 4px; align-items: center; height: 48px; }
+  .wbar { width: 4px; background: #FF4F00; border-radius: 2px; }
+
+  .bar-bottom {
+    grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center;
+    padding: 0 20px; border-top: 1px solid #B8B7B0; background: #E7E6DF; font-size: 11px; color: #5C5B55;
+  }
+</style>
+</head>
+<body>
+<div class="frame">
+  <header class="bar-top">
+    <div><span class="led"></span>LITTER-ALLY // STUDY INSTRUMENT VER 2.4</div>
+    <div>MODE: READER + PEN BOARD &nbsp;&nbsp;|&nbsp;&nbsp; <u style="cursor:pointer;">SIGN IN</u></div>
+  </header>
+
+  <section class="left-bay">
+    <div class="hero-unit">
+      <div>
+        <div class="serial">MODEL LA-01 · DOCUMENT &amp; DIAGRAM WORKBENCH</div>
+        <h1>Read hard text without losing your place.</h1>
+        <p>Import dense papers, videos, and links. Click a line to unpack what it assumes, branch back to earlier pages cleanly, and work out diagrams by pen or voice.</p>
+      </div>
+      <div class="spec-strip">
+        <div class="spec-cell"><b>PDF / AV</b>INPUTS</div>
+        <div class="spec-cell"><b>INLINE</b>MARGIN DETOUR</div>
+        <div class="spec-cell"><b>PENGPT</b>INK BOARD</div>
+      </div>
+    </div>
+
+    <div class="auth-bay">
+      <div class="auth-bay-head"><span>DESK CREDENTIALS</span><span>FREE WORKSPACE</span></div>
+      <div class="inputs-row">
+        <input class="hw-input" value="clara@mit.edu" readonly />
+        <input class="hw-input" value="••••••••••••" readonly />
+      </div>
+      <button class="hw-btn">ENTER WORKSPACE</button>
+    </div>
+  </section>
+
+  <section class="right-bay">
+    <div class="bay-tabs">
+      <div class="bay-tab active">01 / PASSAGE TRACE</div>
+      <div class="bay-tab">02 / RED-STRING BOARD</div>
+      <div class="bay-tab">03 / VOICE + INK</div>
+    </div>
+
+    <div class="reader-grid">
+      <div class="line-nums">
+        <div class="ln"><code>04.01</code><span>Consider an insulated solid bar between two fixed thermal reservoirs at distinct temperatures.</span></div>
+        <div class="ln active-ln"><code>04.02</code><span>Fourier’s empirical flux vector q = -k grad(T) runs down the thermal gradient until steady equilibrium.</span></div>
+        <div class="ln"><code>04.03</code><span>Conservation requires divergence of q to vanish across interior differential slices.</span></div>
+      </div>
+
+      <div class="scope-panel">
+        <div class="scope-box">
+          <div style="font-family:monospace;font-size:10.5px;color:#FF4F00;margin-bottom:6px;">CITED PASSAGE [P. 4]</div>
+          Heat energy only flows while neighboring slices differ in temperature. The minus sign enforces high-to-low flow.
+        </div>
+        <div class="hw-keys">
+          <div class="hw-key">EXPLAIN SIMPLY</div>
+          <div class="hw-key accent">DRAW ON BOARD</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="trace-strip">
+      <div>
+        <div style="font-size:10px;color:#8D8C85;margin-bottom:4px;">LIVE AUDIO + CANVAS SYNC</div>
+        <div style="font-size:13px;color:#F5F4EE;">“Notice why the curve flattens as T₁ approaches T₂…”</div>
+      </div>
+      <div class="wave-bars">
+        <div class="wbar" style="height:14px"></div>
+        <div class="wbar" style="height:30px"></div>
+        <div class="wbar" style="height:44px"></div>
+        <div class="wbar" style="height:24px"></div>
+        <div class="wbar" style="height:38px"></div>
+        <div class="wbar" style="height:18px"></div>
+        <div class="wbar" style="height:42px"></div>
+        <div class="wbar" style="height:22px"></div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="bar-bottom">
+    <span>READY · NO UPLOAD LIMITATIONS IN LOCAL SESSION</span>
+    <span>PRESS CMD+K FOR INDEX</span>
+  </footer>
+</div>
+</body>
+</html>

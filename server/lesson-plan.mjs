@@ -113,15 +113,61 @@ export function validateTeachingPlan(value, pageCount) {
 }
 
 export function mergeRevisedTeachingPlan(current, revision, completedCount) {
-  const completed = current.sessions.slice(0, completedCount)
+  const completed = structuredClone(current.sessions.slice(0, completedCount))
   const completedIds = new Set(completed.flatMap(session => session.conceptIds || []))
-  const concepts = new Map((revision.conceptMap || []).map(concept => [concept.id, concept]))
-  for (const concept of current.conceptMap || []) if (completedIds.has(concept.id)) concepts.set(concept.id, concept)
+  const concepts = new Map((revision.conceptMap || []).map(concept => [concept.id, structuredClone(concept)]))
+  for (const concept of current.conceptMap || []) {
+    if (completedIds.has(concept.id)) concepts.set(concept.id, structuredClone(concept))
+  }
 
-  const future = (revision.sessions || []).flatMap(session => {
+  const covered = new Set(completed.flatMap(session => session.sourcePages || []))
+  const future = []
+  const overlapCandidates = []
+  for (const session of revision.sessions || []) {
     const conceptIds = (session.conceptIds || []).filter(id => !completedIds.has(id))
-    return conceptIds.length ? [{ ...session, conceptIds, concepts: conceptIds.map(id => concepts.get(id)?.name).filter(Boolean) }] : []
-  })
+    if (conceptIds.length) {
+      for (const page of session.sourcePages || []) covered.add(page)
+      future.push({ ...session, conceptIds, concepts: conceptIds.map(id => concepts.get(id)?.name).filter(Boolean) })
+    } else {
+      overlapCandidates.push(session)
+    }
+  }
+
+  let continuationIndex = 1
+  for (const session of overlapCandidates) {
+    const uncovered = [...new Set(session.sourcePages || [])].filter(page => !covered.has(page))
+    const repeatsCompleted = completed.some(c =>
+      c.title === session.title &&
+      c.goal === session.goal &&
+      (c.narration || '').trim() === (session.narration || '').trim() &&
+      JSON.stringify(c.activities || []) === JSON.stringify(session.activities || []),
+    )
+    const addsSubstance = Boolean(session.narration?.trim() || session.activities?.length) && !repeatsCompleted
+    if (!uncovered.length && !addsSubstance) continue
+    // Preserve follow-up instruction on uncovered pages or substantive same-page follow-up examples without mutating completed prefix.
+    let followupId = `followup_${continuationIndex++}`
+    while (concepts.has(followupId)) followupId = `followup_${continuationIndex++}`
+    const evidencePages = (uncovered.length ? uncovered : session.sourcePages || [1]).slice(0, 3)
+    const prerequisites = (session.conceptIds || []).filter(id => concepts.has(id)).slice(0, 3).map(id => ({
+      id,
+      reason: `Builds on ${concepts.get(id)?.name || id} in follow-up study.`,
+      evidencePages,
+      relationType: 'explicit',
+    }))
+    concepts.set(followupId, {
+      id: followupId,
+      name: String(session.title || 'Follow-up study').slice(0, 80),
+      explanation: String(session.goal || 'Applies earlier ideas to additional material.').slice(0, 240),
+      sourcePages: evidencePages,
+      prerequisites,
+    })
+    for (const page of uncovered) covered.add(page)
+    future.push({
+      ...session,
+      concepts: [concepts.get(followupId).name],
+      conceptIds: [followupId],
+    })
+  }
 
   return {
     ...revision,

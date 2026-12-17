@@ -217,7 +217,12 @@ test('readers fan out in parallel, re-split an oversized slice, cache their note
       return { notes: `Notes for ${name}: the slice argues one step [p. 1].`, keyConcepts: [{ name: 'step', summary: 'A step.', pages: [1] }], missingConcepts: name === 'source-reader-001' ? ['isotope labelling'] : [] }
     }
     if (name === 'synthesis') return { throughLine: 'One argument in steps.', synthesis: 'The steps build on each other, from the first [p. 1] to the last [p. 20]. '.repeat(2) }
-    if (name === 'planner') return structuredClone(restPlan)
+    if (name === 'planner') {
+      const fullTwenty = structuredClone(restPlan)
+      fullTwenty.sessions[0].sourcePages = Array.from({ length: 10 }, (_, i) => i + 1)
+      fullTwenty.sessions[1].sourcePages = Array.from({ length: 10 }, (_, i) => i + 11)
+      return fullTwenty
+    }
     throw new Error(`unexpected ${name}`)
   }
   const script = () => fakeModel()
@@ -266,7 +271,7 @@ test('the planner gets one retry naming the pages it left out, and the better pl
   const prompts = []
   const narrow = structuredClone(restPlan)
   const full = structuredClone(restPlan)
-  full.sessions[0].sourcePages = [2, 4]; full.sessions[1].sourcePages = [6]
+  full.sessions[0].sourcePages = [2, 3, 4, 5]; full.sessions[1].sourcePages = [6]
   let planner = 0
   const structuredCall = async ({ name, user }) => {
     if (name.startsWith('source-reader')) return { notes: 'Notes for the slice [p. 1].', keyConcepts: [], missingConcepts: [] }
@@ -278,9 +283,9 @@ test('the planner gets one retry naming the pages it left out, and the better pl
     coordinatorModel: fakeModel().alwaysThrow(new Error('use the code path')), onProgress: stage => stages.push(stage) })
   assert.equal(planner, 2)
   assert.match(prompts[0], /Pages still to cover.*2, 3, 4, 5, 6/)
-  assert.match(prompts[1], /left out pages 5, 6/)
+  assert.match(prompts[1], /left out readable segments 4, 5, 6/)
   assert.ok(stages.includes('replanning'))
-  assert.deepEqual(result.plan.sessions.flatMap(s => s.sourcePages).sort(), [2, 4, 6])
+  assert.deepEqual(result.plan.sessions.flatMap(s => s.sourcePages).sort(), [2, 3, 4, 5, 6])
 })
 
 import { repairPageCitations } from './deep-course/engine.mjs'
@@ -329,4 +334,76 @@ test('the diagnostic summary and level reach the planner\'s learner record, for 
   const ok = await call(`/jobs/${fast.body.jobId}/learner`, { languageLevel: 3, diagnosticSummary: 'New to ecology.' })
   assert.equal(ok.status, 200)
   assert.equal(ok.body.plannerStillRunning, true)
+})
+
+test('POST /fast returns jobId null for 1-page non-topic sources and invalidates cache on goal, level, or force changes', async t => {
+  let firstCalls = 0
+  let deepCalls = 0
+  const { call } = await server(t, {
+    createFirstCheckpoint: async () => {
+      firstCalls += 1
+      return structuredClone(firstPlan)
+    },
+    runDeepPlan: async () => {
+      deepCalls += 1
+    },
+  })
+
+  const onePage = await call('/fast', {
+    ...source,
+    text: '[Page 1 of 1]\nShort single page.',
+    pageCount: 1,
+    sourceKind: 'text',
+    projectId: 'one-page-proj',
+  })
+  assert.equal(onePage.status, 200)
+  assert.equal(onePage.body.jobId, null)
+  assert.equal(firstCalls, 1)
+  assert.equal(deepCalls, 0)
+
+  const cachedSame = await call('/fast', {
+    ...source,
+    text: '[Page 1 of 1]\nShort single page.',
+    pageCount: 1,
+    sourceKind: 'text',
+    projectId: 'one-page-proj',
+  })
+  assert.equal(cachedSame.status, 200)
+  assert.equal(firstCalls, 1, 'same goal and level reuse cached checkpoint_1')
+
+  const changedGoal = await call('/fast', {
+    ...source,
+    text: '[Page 1 of 1]\nShort single page.',
+    pageCount: 1,
+    sourceKind: 'text',
+    projectId: 'one-page-proj',
+    learningGoal: 'Focus specifically on fungal carbon trade',
+  })
+  assert.equal(changedGoal.status, 200)
+  assert.equal(firstCalls, 2, 'changing learningGoal invalidates cached checkpoint_1')
+
+  const changedLevel = await call('/fast', {
+    ...source,
+    text: '[Page 1 of 1]\nShort single page.',
+    pageCount: 1,
+    sourceKind: 'text',
+    projectId: 'one-page-proj',
+    learningGoal: 'Focus specifically on fungal carbon trade',
+    languageLevel: 8,
+  })
+  assert.equal(changedLevel.status, 200)
+  assert.equal(firstCalls, 3, 'changing languageLevel invalidates cached checkpoint_1')
+
+  const forced = await call('/fast', {
+    ...source,
+    text: '[Page 1 of 1]\nShort single page.',
+    pageCount: 1,
+    sourceKind: 'text',
+    projectId: 'one-page-proj',
+    learningGoal: 'Focus specifically on fungal carbon trade',
+    languageLevel: 8,
+    force: true,
+  })
+  assert.equal(forced.status, 200)
+  assert.equal(firstCalls, 4, 'force: true bypasses cached checkpoint_1')
 })

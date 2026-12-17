@@ -1,0 +1,127 @@
+:root {
+  color-scheme: light;
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+  --space-2xl: 64px;
+  --space-3xl: 96px;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.1875rem;
+  --text-xl: 1.44rem;
+  --text-2xl: 1.75rem;
+  --text-display-s: 1.45rem;
+  --text-display: clamp(1.85rem, 3vw, 2.55rem);
+  --text-hero: clamp(2.45rem, 4.5vw, 3.85rem);
+  --text-section: 1.45rem;
+  --text-title: 1.0625rem;
+  --text-lead: 1.125rem;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-micro: 130ms;
+  --dur-short: 220ms;
+  --dur-long: 400ms;
+
+  --container: 1340px;
+  --gutter: 32px;
+  --z-base: 1;
+  --z-raised: 10;
+  --z-dropdown: 100;
+  --z-sticky: 200;
+  --z-sticky-nav: 300;
+  --z-modal: 400;
+  --z-toast: 500;
+
+  /* Sunlit Daylight Craft Surface System */
+  --color-paper: #F5F7FA;          /* airy soft mac canvas */
+  --color-paper-2: #EEF1F6;        /* cool macOS sidebar / subtle tray */
+  --color-paper-3: #E3E7F0;        /* pill active well */
+  --color-sheet: #FFFFFF;          /* crisp luminous white paper */
+  --color-sheet-alt: #FFFFFF;
+
+  /* Alias for compatibility across modules */
+  --color-page: #FFFFFF;
+  --color-page-2: #F7F8FB;
+  --color-page-ink: #17191E;
+  --color-page-muted: #6C7382;
+  --color-page-rule: rgba(15, 23, 42, 0.08);
+  --color-ruled-blue: rgba(56, 118, 224, 0.11);
+
+  --color-ink: #17191E;
+  --color-ink-2: #434957;
+  --color-muted: #5C6372;
+  --color-rule: rgba(15, 23, 42, 0.08);
+  --color-rule-2: rgba(15, 23, 42, 0.15);
+
+  /* Crisp macOS Blue Primary + Red Yarn Signal */
+  --color-accent: #146EF5;
+  --color-accent-2: #0956D1;
+  --color-accent-ink: #FFFFFF;
+  --color-accent-tint: rgba(20, 110, 245, 0.10);
+
+  --color-cobalt: #146EF5;
+  --color-cobalt-tint: rgba(20, 110, 245, 0.09);
+  --color-focus: #146EF5;
+
+  --color-error: #D93829;
+  --color-error-tint: #FEF1EF;
+  --color-success: #1C7C54;
+  --color-success-tint: #ECF8F2;
+  --color-warn: #B87B00;
+  --color-warn-tint: #FFF9DF;
+
+  --color-pin: #E4473A;
+  --color-pin-light: #F78A81;
+  --color-sparkle: #146EF5;
+  --color-highlight: #FFF29E;
+  --color-overlay: rgba(15, 23, 42, 0.36);
+  --color-scrim: rgba(15, 23, 42, 0.10);
+  --color-selection: rgba(20, 110, 245, 0.16);
+  --color-disabled-fill: #EDF0F5;
+
+  /* Craft Color Jackets */
+  --jacket-coral: #F68D84;
+  --jacket-sky: #6AC4E8;
+  --jacket-sage: #7EC197;
+  --jacket-butter: #F6EA9C;
+  --jacket-periwinkle: #7693E8;
+  --jacket-lavender: #BA8AE0;
+  --jacket-paper: #E5E8EF;
+
+  /* Legal Pad Lines */
+  --pad-bg: #FAF2B3;
+  --pad-line: rgba(92, 134, 62, 0.24);
+  --pad-margin: rgba(224, 96, 80, 0.45);
+
+  --color-chart-1: #146EF5;
+  --color-chart-2: #E4473A;
+  --color-chart-3: #1C7C54;
+  --color-chart-4: #D88A16;
+  --color-chart-5: #8E5CE6;
+  --color-chart-6: #3B4252;
+
+  /* Whisper-soft Craft Elevation */
+  --shadow-sheet: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -6px rgba(15, 23, 42, 0.07);
+  --shadow-lift: 0 4px 12px rgba(15, 23, 42, 0.06), 0 20px 44px -10px rgba(15, 23, 42, 0.12);
+  --shadow-card: var(--shadow-sheet);
+
+  /* Typography & Radii */
+  --font-display: "Hanken Grotesk", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-body: "Newsreader", Georgia, serif;
+  --font-outlier: "IBM Plex Mono", ui-monospace, monospace;
+  --radius-card: 16px;
+  --radius-pill: 10px;
+  --rule-hair: 1px;
+  --rule-bar: 2px;
+  --tracking-display: -0.025em;
+  --display-weight: 600;
+  --banner-height: 54px;
+  --reader-rail: 380px;
+  --board-rail-w: 320px;
+}

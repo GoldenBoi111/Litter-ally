@@ -5,6 +5,14 @@ export function validateVoiceRequest(body) {
     body.input.every(item => item && typeof item === 'object' && ['message', 'function_call', 'function_call_output', 'reasoning'].includes(item.type))
 }
 
+/** A reader's whiteboard explanation must include actual board actions. */
+export function boardAnswerTools(tools) {
+  return tools.map(tool => tool.name === 'present_teaching_beat' ? {
+    ...tool,
+    parameters: { ...tool.parameters, properties: { ...tool.parameters.properties, actions: { ...tool.parameters.properties.actions, minItems: 1 } } },
+  } : tool)
+}
+
 export function validVoiceAudio(audio) {
   return typeof audio === 'string' && audio.length >= 4 && audio.length <= 6_500_000 && audio.length % 4 === 0 &&
     /^[A-Za-z0-9+/]*={0,2}$/.test(audio)
